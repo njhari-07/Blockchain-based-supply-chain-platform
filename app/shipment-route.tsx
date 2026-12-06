@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useContext } from "react";
 import {
   Factory,
   Package,
@@ -10,6 +10,7 @@ import {
   Truck,
   Warehouse,
 } from "lucide-react";
+import { MosaicMotionContext } from "./mosaic-motion";
 
 const stops = [
   { label: "Manufacturing", Icon: Factory },
@@ -19,7 +20,7 @@ const stops = [
 ];
 
 export default function ShipmentRoute() {
-  const [paused, setPaused] = useState(false);
+  const { paused, toggle } = useContext(MosaicMotionContext);
 
   return (
     <figcaption className="shipment-route" data-paused={paused}>
@@ -28,7 +29,7 @@ export default function ShipmentRoute() {
         <button
           className="route-control"
           type="button"
-          onClick={() => setPaused(!paused)}
+          onClick={toggle}
           aria-label={paused ? "Play page animations" : "Pause page animations"}
         >
           {paused ? <Play size={15} /> : <Pause size={15} />}

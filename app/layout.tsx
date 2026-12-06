@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import MosaicMotion from "./mosaic-motion";
 import "./styles.css";
 
 export const metadata: Metadata = {
@@ -12,8 +13,7 @@ export default function Layout({
   return (
     <html lang="en">
       <body>
-        <div className="mosaic-wave" aria-hidden="true" />
-        {children}
+        <MosaicMotion>{children}</MosaicMotion>
       </body>
     </html>
   );
