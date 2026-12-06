@@ -4,7 +4,7 @@
 
 TraceLedger records who held a product, when they accepted it, and what happened when a shipment was rejected or returned. Manufacturers, distributors, retailers, and couriers sign their actions with separate MetaMask wallets. Customers enter a product ID or scan its QR label to see the journey without a wallet.
 
-[Quick start](#quick-start) · [Demo products](#demo-products) · [Architecture](#architecture) · [Screenshot walkthrough](#screenshot-walkthrough) · [Transaction verification](#transaction-verification) · [Tests](#tests-and-reproducibility)
+[Quick start](#quick-start) · [Live demo](#live-demo) · [Architecture](#architecture) · [Screenshot walkthrough](#screenshot-walkthrough) · [Transaction verification](#transaction-verification) · [Tests](#tests-and-reproducibility)
 
 ## Project overview
 
@@ -70,15 +70,18 @@ The app can request the local network when you connect. To add it manually, ente
 | Distributor | `0x3C44…93BC` | Respond to a manufacturer's offer, offer to a retailer, initiate a return while holding custody |
 | Retailer | `0x90F7…b906` | Respond to a distributor's offer, offer to a courier, initiate a return while holding custody |
 | Courier | `0x15d3…6A65` | Respond to a retailer's offer, mark delivery, initiate a return before delivery while holding custody |
+| Unassigned | `0x9965…A4dc` | Inspect the registry and demonstrate restricted participant actions |
 
 Select a wallet and choose **Connect wallet** in Operations. The dashboard shows its role and local ETH balance. Imported account numbers in the screenshots reflect import order. Use the address to check which role is selected. The balances and gas fees are on the local demo network.
+
+To view the balance in MetaMask, open **Tokens**, filter to **TraceLedger Local**, and select **Ethereum** to see the balance in ETH.
 
 ### Troubleshooting
 
 - **Port 3000 or 8545 is busy.** Stop the earlier TraceLedger launcher or another local process using that port before starting the demo.
 - **MetaMask appears in the toolbar but TraceLedger cannot find it.** Allow MetaMask access to `http://127.0.0.1:3000` in your browser's extension settings, then reload.
 - **The connected wallet has no assigned role.** Select one of the imported demo accounts. Check the displayed address and select **TraceLedger Local** in MetaMask.
-- **MetaMask shows a stale nonce after a chain restart.** Clear its activity and nonce data for the local demo account.
+- **MetaMask shows a stale nonce after a chain restart.** Select the local demo account and go to **Settings → Advanced → Clear activity and nonce data**.
 
 ### Scan a label with a phone
 
@@ -89,6 +92,8 @@ npm.cmd run demo -- --lan
 ```
 
 Connect both devices to the same private Wi-Fi or hotspot. Open the **Phone tracking** URL printed by the launcher to check connectivity. The label uses the selected LAN address and encodes a link of the form `http://<laptop-ip>:3000/track?id=<product-id>`. A QR with `127.0.0.1` points back to the device scanning it, so use the LAN address for a phone. If the launcher picked the wrong adapter, change **Tracking URL** in the label panel or start with `--label-origin http://<laptop-ip>:3000`. The **Open tracker** and print buttons work on the laptop as well.
+
+If the network blocks devices from reaching each other, use a private hotspot or open the tracker on the presentation laptop.
 
 Only the web app is made accessible on the LAN. Hardhat stays bound to the laptop's loopback address. The customer's browser uses the web app's read-only gateway.
 
@@ -105,6 +110,30 @@ A fresh deployment starts with these sample journeys:
 | `TL-RETURN-1046` | At Retail | Offer a return as Retailer, then switch to the original Manufacturer and accept it. |
 
 For the evidence demo, open **Verify evidence** on `TL-COF-1042` and download the [original CSV](public/evidence/dispatch-log.csv) and [altered CSV](public/evidence/dispatch-log-altered.csv). Select each file in the verifier. The original shows **Matches**. The altered copy shows **Tampered · hash mismatch**. It changes the recorded weight from `250` to `251` with a one-byte edit. Renaming a file leaves its hash unchanged.
+
+## Live demo
+
+### Show a handoff and verify the evidence
+
+1. In **Operations**, select `TL-COF-1042`. The Distributor is still the current custodian while the Retailer considers offer #2.
+2. In **Product label**, choose **Open tracker** to open the customer view. Use the print button for a physical label or **Tracking URL → Download QR** to save the QR image. Scan from a phone if the demo is running on the LAN.
+3. In **Verify evidence**, choose the original CSV and then the altered CSV. Compare the two verification results before changing the product's state.
+4. Connect the **Retailer** wallet. Choose **Accept custody** and confirm in MetaMask. The product moves to **At Retail** after the transaction is confirmed. Refresh the customer tracker to see the change.
+5. In **Journey history**, expand **Transaction details** for the acceptance event and show its block, signer, destination contract, and successful receipt.
+
+### Show a rejection, expiry, or delivery
+
+- Open `TL-COF-1044` to see a recorded rejection. The Retailer signed the rejection, and the Distributor still holds custody. To demonstrate a live rejection, use **Reject handoff** on a pending offer as its nominated recipient. The current holder can then select **Record resolution** and offer the shipment again.
+- Open `TL-COF-1045` to see an expired offer. Its recipient can no longer respond. A connected account can select **Record expiry**, and the current holder can issue a new offer.
+- Open `TL-COF-1043` to show a completed delivery. In a live forward journey, the Courier first accepts the Retailer's offer, then selects **Mark delivered** once delivery is complete.
+
+### Return a product to its manufacturer
+
+1. Open `TL-RETURN-1046` as the **Retailer** and select **Return to manufacturer**.
+2. Enter a public reason, choose a deadline, attach an evidence file, and sign **Offer return** in MetaMask. Custody stays with the Retailer while the return is pending.
+3. Switch to the original **Manufacturer** account and sign **Accept return**. TraceLedger shows **Returned to manufacturer**. Open the tracker to see the reason, return events, and evidence verification.
+
+The current holder can initiate a return from **In Distribution**, **At Retail**, or **Out for Delivery** on the return-enabled ledger. If the manufacturer rejects the return, the deadline passes, or the sender cancels it, the sender keeps custody and the dispute stays open.
 
 ## Architecture
 
@@ -272,7 +301,7 @@ The captures are from a live run on local chain **31337**. The teak shipment `TL
 
 ![Completed return with manufacturer custody and the return events](docs/screenshots/16-return-accepted.png)
 
-The teak record was registered on the original deployment. During the live demo, `npm.cmd run enable-returns` deployed the return-enabled contract beside it so its history and QR link could keep working. A fresh demo starts directly on the return-enabled ledger.
+The teak record was registered on the original deployment. A fresh demo starts directly on the return-enabled ledger. If you are continuing an older running demo, use `npm.cmd run enable-returns` to deploy the return-enabled contract alongside the original. Refresh the workspace to register new products on the new contract. Existing IDs and QR links still open their original records, which support forward handoffs.
 
 ## Transaction verification
 
@@ -329,5 +358,3 @@ Future work could deploy the contract across independently operated EVM nodes, i
 - [OpenZeppelin AccessControl documentation](https://docs.openzeppelin.com/contracts/5.x/access-control)
 - [Ethereum JSON-RPC documentation](https://ethereum.org/en/developers/docs/apis/json-rpc/)
 - [MetaMask local development network setup](https://docs.metamask.com/metamask-connect/evm/guides/best-practices/run-devnet/)
-
-The landing-page conveyor illustration is original ImageGen artwork.
