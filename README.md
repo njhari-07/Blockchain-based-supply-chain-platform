@@ -329,6 +329,5 @@ Future work could deploy the contract across independently operated EVM nodes, i
 - [OpenZeppelin AccessControl documentation](https://docs.openzeppelin.com/contracts/5.x/access-control)
 - [Ethereum JSON-RPC documentation](https://ethereum.org/en/developers/docs/apis/json-rpc/)
 - [MetaMask local development network setup](https://docs.metamask.com/metamask-connect/evm/guides/best-practices/run-devnet/)
-- [Substrata](https://github.com/praju455/Substrata), an early design reference for the workspace
 
 The landing-page conveyor illustration is original ImageGen artwork.
