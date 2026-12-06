@@ -1,10 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { ArrowRight, Fingerprint, Layers3, ScanLine } from "lucide-react";
 import Brand from "./brand";
 import ShipmentRoute from "./shipment-route";
 import "./landing.css";
+
+export const metadata: Metadata = {
+  title: "TraceLedger | Blockchain-based supply chain tracking",
+};
 
 const sampleTracker = "/track?id=TL-COF-1042";
 const workflow = [
@@ -52,9 +57,10 @@ export default async function Home({
       <main className="landing-main">
         <section className="launch-hero" aria-labelledby="hero-title">
           <div className="hero-copy">
-            <p className="hero-kicker">Blockchain supply-chain tracking</p>
             <h1 id="hero-title">
-              Follow every <span>handoff.</span>
+              <span className="hero-title-context">Blockchain-based</span>{" "}
+              <span>supply chain</span>{" "}
+              <span className="hero-title-accent">tracking</span>
             </h1>
             <p className="hero-description">
               See who handled a product, when custody changed, and what evidence
@@ -74,7 +80,7 @@ export default async function Home({
             <Image
               className="hero-image"
               src="/images/traceledger-conveyor.webp"
-              alt=""
+              alt="Carton marked FRAGILE, HANDLE WITH CARE on a warehouse conveyor"
               fill
               unoptimized
               fetchPriority="high"

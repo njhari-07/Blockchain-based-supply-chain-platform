@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   ArrowRight,
   BadgeCheck,
+  BookOpenText,
   ChevronDown,
   CircleAlert,
   ClipboardCheck,
@@ -365,7 +366,7 @@ export function ProductLabel({
       </div>
       <div className="print-label">
         <div className="print-brand">
-          <PackageCheck size={17} /> TraceLedger
+          <BookOpenText size={17} /> TraceLedger
         </div>
         {qr && (
           <img
