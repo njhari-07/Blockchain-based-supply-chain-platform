@@ -1,111 +1,334 @@
 # TraceLedger
 
-TraceLedger records the journey of an individually identified product through manufacturing, distribution, retail, and delivery. Separate organization wallets sign their own actions. Customers look up the product by ID or scan its label to view the blockchain record.
+**Blockchain-based supply-chain tracking**
 
-## Start the demo on Windows
+TraceLedger records who held a product, when they accepted it, and what happened when a shipment was rejected or returned. Manufacturers, distributors, retailers, and couriers sign their actions with separate MetaMask wallets. Customers enter a product ID or scan its QR label to see the journey without a wallet.
 
-Install Node.js 24 LTS and the official [MetaMask browser extension](https://metamask.io/download/) in a separate browser profile for the demo. Run these commands from the project folder in PowerShell:
+[Quick start](#quick-start) · [Demo products](#demo-products) · [Architecture](#architecture) · [Screenshot walkthrough](#screenshot-walkthrough) · [Transaction verification](#transaction-verification) · [Tests](#tests-and-reproducibility)
+
+## Project overview
+
+A shipment can pass through several organizations before it reaches the customer. When each participant keeps a separate record, it can be difficult to establish who accepted a shipment, who reported damage, or which inspection file was available at handoff. TraceLedger gives all participants one recorded sequence of signed actions.
+
+The manufacturer registers a unique product ID and marks the product ready for dispatch. Authorized participants offer and accept custody through distribution, retail, and delivery. They can reject an offer, record a dispute resolution, or return an eligible item to its original manufacturer. Customers can inspect the record by product ID.
+
+The project aims to record who signed each action, prevent unauthorized or out-of-order transfers, and let a customer verify a copy of an inspection file. The model fits individually identified items or shipments, such as a coffee package or a timber consignment. The college demo runs on one local Hardhat development node with synthetic products and demo ETH. It illustrates how multiple participants share contract rules and an audit trail.
+
+## Quick start
+
+### 1. Install prerequisites and clone
+
+Install [Git](https://git-scm.com/install) and [Node.js 24](https://nodejs.org/en/download/archive/v24), which includes npm. Install the [MetaMask extension](https://metamask.io/download/) in a separate browser profile if you want to sign transactions. You can use the customer tracker without MetaMask.
+
+```powershell
+git clone https://github.com/njhari-07/Blockchain-based-supply-chain-platform.git
+cd Blockchain-based-supply-chain-platform
+node --version
+npm.cmd --version
+```
+
+Use a Node.js version starting with `v24.`. If you used GitHub's **Download ZIP**, extract it and open a terminal in the folder containing `package.json`.
+
+### 2. Install dependencies and start the demo
+
+Run these commands from the project folder in PowerShell.
 
 ```powershell
 npm.cmd ci
-npm.cmd test
+npm.cmd run demo
+```
+
+On macOS or Linux, use `npm` in place of `npm.cmd` throughout this README.
+
+Keep the launcher terminal open and wait for Next.js to report that it is ready. Open [TraceLedger](http://127.0.0.1:3000/) and choose **Open workspace**, or go directly to [Operations](http://127.0.0.1:3000/operations). To check the app without a wallet, open the [tracker for TL-COF-1042](http://127.0.0.1:3000/track?id=TL-COF-1042).
+
+The launcher compiles Solidity, starts Hardhat on port 8545, deploys the ledger, assigns participant roles, and seeds the sample journeys with transactions. The web app starts on port 3000. The project uses local dependencies and generates its own deployment metadata. Compilation and the demo can run offline after dependencies are installed. Press `Ctrl+C` in the launcher terminal to stop it. Restarting creates a fresh chain and resets manual changes and historical receipts.
+
+### 3. Connect participant wallets
+
+In a second terminal in the same project folder, run:
+
+```powershell
+npm.cmd run wallets
+```
+
+The command prints the addresses and publicly known development keys for the Hardhat demo. Open the MetaMask account selector, choose **Add wallet → Import an account**, and paste the private key printed under the role you want. Repeat for each role you want to try. For the quickest signed demo, start with the Retailer and accept the pending offer on `TL-COF-1042`. Keep these demo accounts on the local development network. [MetaMask account import guide](https://support.metamask.com/start/how-to-import-an-account)
+
+The app can request the local network when you connect. To add it manually, enter:
+
+| MetaMask setting | Value |
+| --- | --- |
+| Network name | TraceLedger Local |
+| RPC URL | `http://127.0.0.1:8545` |
+| Chain ID | `31337` |
+| Currency symbol | ETH |
+
+| Participant | Local demo address | Actions |
+| --- | --- | --- |
+| Administrator | `0xf39F…2266` | Assign participant roles |
+| Manufacturer | `0x7099…79C8` | Register, mark ready for dispatch, offer to a distributor, respond to a return for its own product |
+| Distributor | `0x3C44…93BC` | Respond to a manufacturer's offer, offer to a retailer, initiate a return while holding custody |
+| Retailer | `0x90F7…b906` | Respond to a distributor's offer, offer to a courier, initiate a return while holding custody |
+| Courier | `0x15d3…6A65` | Respond to a retailer's offer, mark delivery, initiate a return before delivery while holding custody |
+
+Select a wallet and choose **Connect wallet** in Operations. The dashboard shows its role and local ETH balance. Imported account numbers in the screenshots reflect import order. Use the address to check which role is selected. The balances and gas fees are on the local demo network.
+
+### Troubleshooting
+
+- **Port 3000 or 8545 is busy.** Stop the earlier TraceLedger launcher or another local process using that port before starting the demo.
+- **MetaMask appears in the toolbar but TraceLedger cannot find it.** Allow MetaMask access to `http://127.0.0.1:3000` in your browser's extension settings, then reload.
+- **The connected wallet has no assigned role.** Select one of the imported demo accounts. Check the displayed address and select **TraceLedger Local** in MetaMask.
+- **MetaMask shows a stale nonce after a chain restart.** Clear its activity and nonce data for the local demo account.
+
+### Scan a label with a phone
+
+Start the demo with LAN access when you want to scan from a second device.
+
+```powershell
 npm.cmd run demo -- --lan
 ```
 
-Open `http://127.0.0.1:3000` on the laptop and choose **Open workspace**, or go straight to `http://127.0.0.1:3000/operations`. Use `npm.cmd run demo` for a loopback-only run. Both modes compile with the bundled npm Solidity compiler, start Hardhat on `127.0.0.1:8545`, deploy the contract, grant the demo roles, and write confirmed demo transactions. Once the dependencies are installed, the laptop demo works without internet access. `Ctrl+C` stops the demo. Starting it again creates a fresh development chain. If MetaMask retains transaction history across resets, clear its activity for the demo network from **Settings → Advanced → Clear activity and nonce data**.
+Connect both devices to the same private Wi-Fi or hotspot. Open the **Phone tracking** URL printed by the launcher to check connectivity. The label uses the selected LAN address and encodes a link of the form `http://<laptop-ip>:3000/track?id=<product-id>`. A QR with `127.0.0.1` points back to the device scanning it, so use the LAN address for a phone. If the launcher picked the wrong adapter, change **Tracking URL** in the label panel or start with `--label-origin http://<laptop-ip>:3000`. The **Open tracker** and print buttons work on the laptop as well.
 
-For phone scanning, put the phone and laptop on the same private Wi-Fi or hotspot. Use the printed **Phone tracking** URL to confirm that the phone can reach the laptop. If the launcher picked a VPN or virtual adapter, use **Tracking URL** in the product label panel or set the LAN origin on startup:
+Only the web app is made accessible on the LAN. Hardhat stays bound to the laptop's loopback address. The customer's browser uses the web app's read-only gateway.
 
-```powershell
-npm.cmd run demo -- --lan --label-origin http://<laptop-ip>:3000
-```
+## Demo products
 
-Networks with client isolation may block direct phone-to-laptop access. The **Open tracker** button opens the same wallet-free view on the presentation laptop. The frontend exposes a read-only RPC route to LAN clients; the Hardhat node stays on loopback.
+A fresh deployment starts with these sample journeys:
 
-## Set up participant wallets
+| Product ID | Initial state | Show this during the demo |
+| --- | --- | --- |
+| `TL-COF-1042` | In Distribution, offer pending to Retailer | Verify the evidence, then sign **Accept custody** as Retailer. Refresh the customer tracker and inspect the new receipt. |
+| `TL-COF-1043` | Delivered | Read the journey through courier acceptance and delivery completion. |
+| `TL-COF-1044` | Disputed, Distributor still holds custody | Read the retailer's rejection reason and show which participant retains custody. |
+| `TL-COF-1045` | Handoff expired, Distributor still holds custody | Show the elapsed cutoff and the sender's option to offer again. |
+| `TL-RETURN-1046` | At Retail | Offer a return as Retailer, then switch to the original Manufacturer and accept it. |
 
-In a second terminal run `npm.cmd run wallets` for the six **public Hardhat development keys**. Import the demo accounts you need into the separate MetaMask profile. Never use those keys on a live chain or fund them with real cryptocurrency. The dashboard can request the network automatically. For manual setup, use **TraceLedger Local**, chain ID **31337**, RPC URL **`http://127.0.0.1:8545`**, currency **ETH**. Select the imported wallet, then choose **Connect wallet** in Operations. The connected address and on-chain role appear in the dashboard.
-
-If MetaMask opens in your browser toolbar but TraceLedger cannot find it, check MetaMask’s **Site access** setting in your browser’s extension manager. Allow access to `http://127.0.0.1:3000`, reload the dashboard, and retry **Connect wallet**.
-
-Operations shows the connected wallet's live ETH balance on TraceLedger Local beside its role. In MetaMask, open **Tokens**, filter to **TraceLedger Local**, and select **Ethereum** to see the balance in ETH units.
-
-| Account       | Demo capability                                                               |
-| ------------- | ----------------------------------------------------------------------------- |
-| Administrator | Grants roles through **Assign participant**                                   |
-| Manufacturer  | Registers products, marks dispatch readiness, offers custody to a distributor |
-| Distributor   | Accepts manufacturer handoffs and offers custody to a retailer                |
-| Retailer      | Accepts or rejects distributor handoffs and offers custody to a courier       |
-| Courier       | Accepts retailer handoffs and marks delivery                                  |
-| Unassigned    | Reads public records and demonstrates that participant actions are restricted |
-
-## Judging walkthrough
-
-1. Open **TL-COF-1042**. The distributor has offered custody to the retailer. Open **Product label → Print** or use the QR download in **Tracking URL**. Scan the label or open the wallet-free tracker beside Operations.
-2. In **Verify evidence**, download the original and altered sample files from the visible links. Choose the original in the file picker to see **Matches**, then choose the one-byte edited copy to see **Tampered · hash mismatch**. The file name may differ and plays no part in verification.
-3. Select the retailer wallet in MetaMask and choose **Accept custody**. Watch the customer view advance to **At Retail**. Open **Transaction details** under the new event to show the signer, block number, contract address, transaction hash, and receipt status.
-4. Open **TL-COF-1044** to show a signed rejection with a public damage reason and retained custody. Open **TL-COF-1045** to show an elapsed deadline. **TL-COF-1043** shows the full journey through delivery and serves as a fallback.
-
-To demonstrate a new rejection live, have the nominated receiver reject a pending offer before its deadline. The current custodian can record the corrective action to resolve the dispute and offer a new handoff. Don’t include private shipment details in a rejection reason or resolution note, since both go into public event logs.
-
-## Rejections and manufacturer returns
-
-- If a retailer rejects an incoming offer, the distributor retains custody. If the retailer had already accepted custody and the courier rejects the next offer, the retailer retains custody. The journey records who rejected the offer and who kept custody.
-- From **In Distribution**, **At Retail**, or **Out for Delivery**, the current custodian can choose **Return to manufacturer**, enter a reason, attach evidence, and sign the offer. The recipient is the wallet that originally registered the product.
-- The original manufacturer chooses **Accept return** to receive custody. The product then shows **Returned to manufacturer**. If the manufacturer rejects, the offer expires, or the sender cancels it, the sender keeps custody and the dispute stays open.
-- Try **TL-RETURN-1046**, which is already at retail. Sign the return as the Retailer and accept it as the Manufacturer. The customer tracker shows the return reason, accepted event, and evidence verification.
-
-A fresh demo has returns enabled. For a running demo built with the original contract, `npm.cmd run enable-returns` deploys the new contract beside the original on the same local chain. Refresh to use the new deployment for new registrations. Existing IDs and QR links continue to show their original records, and those records still support the original forward workflow.
+For the evidence demo, open **Verify evidence** on `TL-COF-1042` and download the [original CSV](public/evidence/dispatch-log.csv) and [altered CSV](public/evidence/dispatch-log-altered.csv). Select each file in the verifier. The original shows **Matches**. The altered copy shows **Tampered · hash mismatch**. It changes the recorded weight from `250` to `251` with a one-byte edit. Renaming a file leaves its hash unchanged.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Operator[Participant dashboard] -->|Request signature| Wallet[MetaMask demo accounts]
-  Wallet -->|Signed transaction over loopback RPC| Node[Hardhat Ethereum node]
-  Node --> Contract[Solidity custody contract]
-  Customer[Wallet-free customer tracker] -->|Product lookup and receipts| Gateway[Next.js read-only RPC route]
-  Operator -->|Read product state and receipts| Gateway
-  Gateway --> Node
-  File[Selected evidence file] -->|SHA-256 computed in the browser| Operator
-  Verification[Customer's copy of evidence] -->|Hash compared in the browser| Customer
+  Ops["Operations dashboard"] -->|"Request signature"| Wallet["MetaMask participant wallet"]
+  Wallet -->|"Signed transaction on loopback RPC"| Node["Hardhat Ethereum node"]
+  Node --> Ledger["TraceLedger Solidity contract"]
+  QR["QR label / product ID"] --> Track["Customer tracker"]
+  Ops -->|"Read state, events, and receipts"| API["Next.js read-only RPC route"]
+  Track -->|"Read state, events, and receipts"| API
+  API --> Node
+  File["Evidence file"] -->|"Compute SHA-256 in the browser"| Ops
+  Copy["Customer's copy of the file"] -->|"Compare SHA-256 in the browser"| Track
 ```
+
+**Write path.** The dashboard encodes the contract call and asks MetaMask for approval. The wallet signs with the selected account's private key and submits to Hardhat. The node executes the contract, which checks the signer, role, custody, stage, and offer rules as applicable. After a successful receipt, the dashboard refreshes state and history. The signer address is the account that authorized the call. The contract address identifies where the call ran.
+
+**Read path.** The browser normalizes the label ID and derives its internal key with Keccak-256. It calls `trackProduct` for current state and queries logs for that product to build the journey history. Block timestamps and transaction receipts come from the same local node. The Next.js gateway forwards a fixed set of read methods. A customer opens the same tracking route by typing an ID or scanning the QR.
+
+**Evidence.** When an operator chooses a file, the browser hashes its bytes with SHA-256. The contract receives the 32-byte hash and includes it in the offer event. The file and filename stay on the device. Keeping the file off-chain avoids the cost of recording all its bytes, while the offer log keeps the digest available even after the offer closes. A customer with a copy computes its hash locally and compares it with the logged digest. A match checks file integrity. The quality of the inspection data depends on the person or system that supplied it. Rejection reasons, return reasons, and resolution notes are visible in the journey, so use public-facing wording.
+
+### Implementation and deployment
+
+| Layer | Tools and responsibility |
+| --- | --- |
+| Smart contract | Solidity 0.8.33 and OpenZeppelin Contracts 5.6.1 for lifecycle rules, custody, and role checks |
+| Local Ethereum | Hardhat 3.24.0 for a development chain with prefunded accounts, blocks, and receipts |
+| Compilation | The pinned `solc` npm package emits bytecode and the ABI, which describes how to call the contract and decode events |
+| Interface | Next.js 16, React 19, TypeScript, and CSS for the landing page, Operations, and customer tracker |
+| Chain integration | viem for reads, writes, and receipt decoding. MetaMask holds the demo signers. |
+| Evidence and labels | `@noble/hashes` for browser SHA-256 and `qrcode` for product labels |
+
+| Project path | Contents |
+| --- | --- |
+| [`contracts/TraceLedger.sol`](contracts/TraceLedger.sol) | Product and offer state, role checks, lifecycle rules, and events |
+| [`app/operations/`](app/operations/) and [`app/track/`](app/track/) | Participant dashboard and customer lookup |
+| [`app/ledger.ts`](app/ledger.ts) and [`app/api/rpc/route.ts`](app/api/rpc/route.ts) | Contract integration, history assembly, evidence hashing, and the read-only gateway |
+| [`scripts/`](scripts/) and [`hardhat.config.ts`](hardhat.config.ts) | Compile, launch, seed, and configure the local network |
+| [`tests/`](tests/) | Contract, evidence, and wallet-provider tests |
+| [`docs/screenshots/`](docs/screenshots/) and [`public/evidence/`](public/evidence/) | Walkthrough captures and the sample files |
+
+The launcher writes the active contract address, deployment block, participant addresses, and label origin to `public/deployment.json`. The ABI, bytecode, and deployment metadata are generated locally. The lockfile pins the npm dependency tree for another machine.
+
+### Contract design
+
+A product record holds the label ID, name, batch, stage, current custodian, dispute status, and last offer number. An open offer stores its recipient, deadline, number, and evidence hash. A return-enabled ledger also records the original manufacturer and whether the open offer is a return.
+
+```text
+Manufactured → Ready for Dispatch → In Distribution → At Retail → Out for Delivery → Delivered
+                                         │               │              │
+                                         └───────────────┴──────────────┘
+                                                   Accepted return
+                                                          ↓
+                                              Returned to manufacturer
+```
+
+| Contract function | State change and audit event |
+| --- | --- |
+| `registerProduct(labelId, name, batch)` | A Manufacturer registers a unique ID and becomes its first custodian. Emits `ProductRegistered`. |
+| `updateStatus(id, stage)` | The current Manufacturer marks dispatch readiness, or the current Courier records delivery. Emits `StatusUpdated`. |
+| `transferCustody(id, recipient, deadline, evidenceHash)` | The current holder proposes a transfer to an address authorized for the next role. Emits `HandoffOffered`. |
+| `acceptCustody(id, offerNumber)` | The nominated recipient takes custody before the cutoff. A forward acceptance advances the stage and emits `HandoffAccepted`. A manufacturer acceptance sets `Returned` and emits `ReturnAccepted`. |
+| `rejectCustody(id, offerNumber, reason)` | The nominated recipient closes the open offer with a reason and flags the record as disputed. The sender keeps custody. Emits `HandoffRejected` or `ReturnRejected`. |
+| `resolveDispute(id, note)` | The current custodian records the resolution and clears the dispute. Emits `DisputeResolved`. |
+| `cancelCustody(id, offerNumber)` / `expireCustody(id, offerNumber)` | The current holder can cancel a live offer. Anyone can record an elapsed offer. Separate cancellation and expiry events are emitted for handoffs and returns. |
+| `offerReturn(id, deadline, evidenceHash, reason)` | The Distributor, Retailer, or Courier holding an eligible product offers it to its original manufacturer. Emits `ReturnOffered`. |
+| `trackProduct(id)` / `trackReturn(id)` | Read the product, offer, and, on the return-enabled ledger, original manufacturer and return indicator. |
+
+The contract uses the current block timestamp for expiry. The receiver can respond only before the deadline, and an offer number ties a response to one particular proposal. An active offer blocks a second offer. A current holder can replace an expired offer, and the contract records the expiry. Forward offers are blocked during a dispute. The holder can record a resolution to resume forward movement or offer an eligible return. A rejected, cancelled, or expired return leaves the item with the sender and the dispute open.
 
 ```mermaid
 sequenceDiagram
   participant S as Current custodian
-  participant L as TraceLedger contract
-  participant R as Nominated receiver
-  S->>L: transferCustody(product, receiver, deadline, SHA-256)
-  Note over L: Sender retains custody
-  alt Accept before deadline
-    R->>L: acceptCustody(product, offerNumber)
-    Note over L: Advance stage and assign custody in the same transaction
-  else Reject before deadline
-    R->>L: rejectCustody(product, offerNumber, reason)
-    Note over L: Flag dispute and retain current custodian
-    S->>L: resolveDispute(product, resolution note)
-  else Deadline elapses
-    Note over L: Acceptance and rejection revert from the deadline onward
-    Note over L: Expiry may be recorded or the custodian can replace the expired offer
+  participant C as TraceLedger contract
+  participant R as Nominated recipient
+  S->>C: Offer custody with a deadline and evidence hash
+  Note over C: The sender keeps custody while the offer is pending
+  alt Recipient accepts before the deadline
+    R->>C: Accept this offer number
+    Note over C: Assign custody and update the stage
+  else Recipient rejects before the deadline
+    R->>C: Reject this offer number with a reason
+    Note over C: Flag the dispute and keep custody with the sender
+  else Deadline passes
+    Note over C: Acceptance and rejection are blocked
   end
 ```
 
-The contract stores the current product record and outstanding offer. It emits indexed events for registrations, status changes, proposals, acceptances, rejections, cancellations, expiry records, and resolutions. Offer numbers prevent a signature for an earlier offer from acting on its replacement. The current stage and custodian come from `trackProduct`. The browser retrieves the product’s logs through the read-only route and can fetch the receipt by transaction hash.
+## Screenshot walkthrough
 
-The contract stores a 32-byte SHA-256 commitment per active offer and emits it in the proposal event, so evidence for earlier offers remains verifiable. The file bytes stay with whoever holds a copy. This keeps them private and avoids the gas cost of storing a file on-chain. A hash match proves byte-for-byte equality with the committed file. The source and accuracy of its contents depend on the participant who supplied it. The inspection CSVs are synthetic demonstration assets.
+The captures are from a live run on local chain **31337**. The teak shipment `TL-COF-100` shows forward handoffs and a dispute. The coffee shipment `TL-RETURN-1046` shows a manufacturer return on the later deployment. Use the seeded examples above to reproduce the workflows on a fresh chain.
 
-Run `npm.cmd test` for contract and hash tests on an isolated Hardhat chain. Run `npm.cmd run build` to compile the production frontend. The class demo uses a local Ethereum development network and synthetic shipment records. The dashboard and event views take design cues from [Substrata](https://github.com/praju455/Substrata).
+### 1. Register the product
 
-## Hero artwork
+**01 · Fill the registration form.** The Manufacturer enters `TL-COF-100`, `Teak Wood-1 tonne`, and batch `COD-DEC-26`. The form collects the on-chain label and metadata.
 
-The landing-page photograph was generated with the built-in ImageGen tool and saved as `public/images/traceledger-conveyor.webp`.
+![Manufacturer fills in product ID, name, and batch](docs/screenshots/01-register-product.png)
 
-<details>
-<summary>Image prompt</summary>
+**02 · Review the transaction in MetaMask.** Clicking **Register on chain** requests a call to `registerProduct`. The wallet displays the local network, destination contract, and estimated fee. The request is awaiting the Manufacturer's signature in this capture.
 
-> Use case: photorealistic-natural. Create an original cinematic web hero photo for TraceLedger, a supply-chain handoff tracking app. A single medium kraft shipping carton with subtle plain black handling markings and blank cream shipping sticker is moving along a dark powered roller conveyor in a real industrial warehouse at night. Wide landscape composition about 16:9, at roller height with a three-quarter front view of the box, carton prominent in center-right, fully visible inside the central 60% for responsive crop. Long metallic rollers and warehouse aisle recede diagonally into perspective, deep graphite shadows, controlled warm golden amber rim lighting and a single amber practical light. Sharp paper and tape texture on the box; slight motion streaks only along rollers and background to convey forward movement. Deep black outer edges, contrast and rich highlights, premium logistics editorial photography, real physical materials, moody but the carton should be immediately readable at screen size. Leave the left quarter dark and low detail. No interface, no text or numbers, no logos, no overlays, no imitation of any website. The carton and conveyor are the heroes.
+![MetaMask asks the manufacturer to confirm registration](docs/screenshots/02-wallet-confirmation.png)
 
-> Precise local photo edit of the supplied TraceLedger conveyor hero. Edit ONLY the blank off-white rectangular shipping sticker on the front face of the carton, at approximately x 56% to 71%, y 41% to 61%. Keep the exact photo, original landscape crop, carton dimensions, sticker position and size, current handling pictograms, warehouse, lighting, framing, conveyor, and colors. Print the exact words in two lines centered on that existing sticker: first line 'FRAGILE' in large bold black condensed industrial sans serif; second line 'HANDLE WITH CARE' in smaller but bold, legible uppercase black type. Keep both lines inside the sticker with generous margins and match the label's existing perspective, paper grain and warm lighting so it looks like actual black ink printed onto paper. The entire picture should otherwise look the same as the reference. No extra text, graphics or layout changes.
+**03 · Confirm registration.** In block **4065**, the contract checked the Manufacturer role and the ID's uniqueness, saved the metadata and manufacturer address, and emitted `ProductRegistered`. The product appears as **Manufactured**, with its first custodian and QR label.
 
-</details>
+![Confirmed registration with manufactured status and a QR label](docs/screenshots/03-product-registered.png)
+
+### 2. Dispatch and transfer to the distributor
+
+**04 · Mark ready for dispatch.** The Manufacturer calls `updateStatus`. Block **4088** records **Ready for Dispatch** with the Manufacturer still holding custody. The dashboard now pre-fills the demo Distributor address. The **Recipient wallet** field identifies the intended next holder, and the contract checks its Distributor role.
+
+![Ready for Dispatch and the distributor recipient field](docs/screenshots/04-ready-for-dispatch.png)
+
+**05 · Choose the dispatch evidence.** The Manufacturer selects the sample CSV. The browser computes its SHA-256 digest. Choosing the file is a local action. Clicking **Offer handoff** and confirming in MetaMask commits the digest along with the wallet address and deadline.
+
+![File picker selecting the dispatch-log CSV](docs/screenshots/05-choose-evidence.png)
+
+**06 · Wait for the Distributor.** Block **4195** records `HandoffOffered` for offer **#1**. The active wallet in the capture is the Distributor, so the response buttons are visible. The signed offer came from the Manufacturer, who still holds custody.
+
+![Pending offer to the distributor while the manufacturer retains custody](docs/screenshots/06-distributor-handoff-pending.png)
+
+**07 · Accept custody.** The Distributor's signature on `acceptCustody` was confirmed in block **4238**. The contract cleared offer #1, assigned the Distributor, advanced the stage to **In Distribution**, and emitted `HandoffAccepted`. The earlier registration receipt remains visible in the history, with the Manufacturer as its signer even though the active wallet is now the Distributor.
+
+![Journey history after distributor acceptance with the registration receipt expanded](docs/screenshots/07-distributor-accepts.png)
+
+### 3. Receive at retail, then reject the courier handoff
+
+**08 · Accept as Retailer.** The Distributor offered custody to the Retailer in block **4255**. The Retailer accepted offer **#2** in block **4265**. The product moved to **At Retail**, and the dashboard prepared the next handoff to the Courier.
+
+![Retailer holds custody after accepting offer two](docs/screenshots/08-retailer-accepts.png)
+
+**09 · Enter a rejection reason as Courier.** The Retailer created offer **#3** in block **4276**. The selected Courier enters the public reason “the product is damaged.” The product is still **Handoff pending** while the form awaits submission.
+
+![Courier entering a reason for rejecting the retailer's offer](docs/screenshots/09-courier-rejection-form.png)
+
+**10 · Confirm rejection.** In block **4296**, `rejectCustody` confirmed the Courier was the nominated recipient, closed the offer, and logged `HandoffRejected` with the reason. The product became **Disputed**, with **At Retail** as its last completed stage. The Retailer kept custody because the Courier never accepted offer #3. Earlier in the chain, a Retailer's rejection of a Distributor's offer would leave custody with the Distributor.
+
+![Disputed shipment with retailer custody and the courier's rejection receipt](docs/screenshots/10-handoff-rejected.png)
+
+### 4. Record the dispute resolution
+
+**11 · Write the resolution.** The Retailer switches back to the wallet that still holds the teak shipment. In the resolution form, the Retailer records “will resend the package to the manufacturer.”
+
+![Retailer enters a corrective action for the disputed shipment](docs/screenshots/11-resolution-form.png)
+
+**12 · Confirm the resolution.** In block **4386**, `resolveDispute` cleared the dispute and emitted `DisputeResolved`. The resolution note is part of the history. Custody stayed with the Retailer, and the previous rejection remained visible.
+
+![Journey history showing the resolution and earlier rejection](docs/screenshots/12-dispute-resolved.png)
+
+### 5. Return a retail product to its manufacturer
+
+**13 · Open the return action.** The Retailer opens `TL-RETURN-1046`, an Arabica coffee record already **At Retail** on the return-enabled ledger. **Return to manufacturer** is available to the current custodian.
+
+![Return action for the coffee product at retail](docs/screenshots/13-return-action.png)
+
+**14 · Prepare the return.** The dashboard shows the original manufacturer's wallet from the product record. The Retailer enters the public reason “product defected,” chooses a 24-hour deadline, and attaches evidence. `offerReturn` uses the original manufacturer as the recipient and records the file's digest.
+
+![Return form with original manufacturer, public reason, deadline, and evidence hash](docs/screenshots/14-return-form.png)
+
+**15 · Review the pending return as Manufacturer.** In block **4773**, the Retailer's transaction emitted `ReturnOffered` for offer **#3**. The Manufacturer is now connected and can accept or reject the offer. The Retailer remains the current custodian pending that response.
+
+![Manufacturer can accept or reject the pending return while retailer retains custody](docs/screenshots/15-return-pending.png)
+
+**16 · Accept the return.** The Manufacturer calls `acceptCustody` on the return offer. In block **4785**, the contract moved custody back to the original Manufacturer, cleared the dispute and offer, and emitted `ReturnAccepted`. TraceLedger shows **Returned to manufacturer** and keeps the earlier retail milestones visible.
+
+![Completed return with manufacturer custody and the return events](docs/screenshots/16-return-accepted.png)
+
+The teak record was registered on the original deployment. During the live demo, `npm.cmd run enable-returns` deployed the return-enabled contract beside it so its history and QR link could keep working. A fresh demo starts directly on the return-enabled ledger.
+
+## Transaction verification
+
+Open **Journey history → Transaction details** on any recorded event. The panel shows the transaction hash, block number, signer, contract address, receipt status, and gas used. The table below captures four transactions from the live run, cross-checked against the local node.
+
+| Result | Block | Signer | Receipt | Gas used |
+| --- | ---: | --- | --- | ---: |
+| `ProductRegistered` for teak | 4065 | Manufacturer `0x7099…79C8` | Success | 125,087 |
+| `HandoffRejected` for teak | 4296 | Courier `0x15d3…6A65` | Success | 41,880 |
+| `ReturnOffered` for coffee | 4773 | Retailer `0x90F7…b906` | Success | 130,475 |
+| `ReturnAccepted` for coffee | 4785 | Manufacturer `0x7099…79C8` | Success | 45,244 |
+
+A successful receipt on a rejection means the rejection itself executed successfully. The product panel and event show the corresponding business outcome. Gas measures the computing work charged for the local transaction.
+
+To check a receipt independently, copy a transaction hash from the app and run this in PowerShell while the same chain is running:
+
+```powershell
+$hash = '0x3041a4cc27f647ef101592ebb1df2a12a5604fec9d67d68decb72fee13e62efd'
+$body = @{
+    jsonrpc = '2.0'
+    id = 1
+    method = 'eth_getTransactionReceipt'
+    params = @($hash)
+} | ConvertTo-Json
+
+$receipt = (Invoke-RestMethod -Uri 'http://127.0.0.1:8545' -Method Post `
+    -ContentType 'application/json' -Body $body).result
+$receipt | Select-Object transactionHash, blockNumber, from, to, status, gasUsed
+```
+
+The example hash is the captured registration. Use a new hash on a fresh chain. The receipt returns hex values, including status `0x1` for success and block `0xfe1` for 4065. The `logs` field contains the event data. Use `eth_getBlockByNumber` with a hex block number and `false` as the second parameter to inspect that block and list its transaction hashes. The local RPC and the in-app history serve as the transaction verification tools for this deployment. [Ethereum JSON-RPC reference](https://ethereum.org/en/developers/docs/apis/json-rpc/)
+
+## Tests and reproducibility
+
+```powershell
+npm.cmd test
+npm.cmd run build
+```
+
+The contract tests start a separate local chain and cover the full forward journey, duplicate IDs, unauthorized roles, out-of-order handoffs, rejections, the deadline boundary, stale offer numbers, cancellation, role revocation, returns, and preservation of existing records during the second deployment. The evidence test checks the original and altered CSVs byte-for-byte and compares their hashes. Wallet tests cover MetaMask provider discovery and delayed injection.
+
+The captured run shows how custody follows acceptance and how disputes preserve the last confirmed holder. The seeded delivered and expired cases, plus the automated test suite, exercise outcomes beyond the screenshots. The local node is resettable. A deployment shared between real organizations would need durable infrastructure, independent operators, and a process for linking the labeled object to its record.
+
+## Conclusion and future work
+
+TraceLedger makes the last confirmed custodian and the reason for an exception visible in one product history. Participant signatures establish who recorded an action, while evidence hashes let anyone with a file copy check its integrity. The captured return demonstrates that the contract can close the loop with the original manufacturer.
+
+Future work could deploy the contract across independently operated EVM nodes, index large event histories for faster querying, and add authenticated sensor readings for shipments with temperature or humidity requirements. Physical label security would help bind the digital record to the item through repeated handling.
+
+## References and repository
+
+- [TraceLedger source repository](https://github.com/njhari-07/Blockchain-based-supply-chain-platform)
+- [Hardhat 3 documentation](https://hardhat.org/docs/getting-started)
+- [OpenZeppelin AccessControl documentation](https://docs.openzeppelin.com/contracts/5.x/access-control)
+- [Ethereum JSON-RPC documentation](https://ethereum.org/en/developers/docs/apis/json-rpc/)
+- [MetaMask local development network setup](https://docs.metamask.com/metamask-connect/evm/guides/best-practices/run-devnet/)
+- [Substrata](https://github.com/praju455/Substrata), an early design reference for the workspace
+
+The landing-page conveyor illustration is original ImageGen artwork.

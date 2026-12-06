@@ -170,7 +170,7 @@ try {
     ),
   );
 
-  // Keep development-chain time moving even if nobody sends a transaction.
+  // Mine empty blocks so offers can expire while the demo is idle.
   await publicClient.request({
     method: "evm_setIntervalMining",
     params: [2500],

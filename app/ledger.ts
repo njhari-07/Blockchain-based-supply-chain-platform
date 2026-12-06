@@ -198,7 +198,7 @@ export function participant(deployment: Deployment, address: Address) {
 export async function hashFile(file: File): Promise<Hex> {
   if (file.size > 25 * 1024 * 1024)
     throw new Error("Choose a file up to 25 MB.");
-  // The same SHA-256 implementation works on phones over a local HTTP connection.
+  // Some phones open LAN links over HTTP, where SubtleCrypto is unavailable.
   const digest = sha256(new Uint8Array(await file.arrayBuffer()));
   return `0x${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }

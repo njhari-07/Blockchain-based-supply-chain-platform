@@ -27,7 +27,7 @@ type Tile = {
 };
 
 function tileGrid(width: number, height: number, size: number, travel: number) {
-  // Match the background gradients' centered grid so each tile lifts from its own slot.
+  // Align the moving tiles with the CSS grid.
   const start = (length: number) => (((length - size) / 2) % size) - size;
   const tiles: Tile[] = [];
   let farthest = 0;
