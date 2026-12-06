@@ -1,0 +1,9 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+public/deployment.json
+generated/
+artifacts/
+cache/
