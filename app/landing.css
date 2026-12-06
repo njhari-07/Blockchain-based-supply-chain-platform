@@ -25,23 +25,6 @@
   margin-bottom: 32px;
 }
 
-.launch-hero::before {
-  position: absolute;
-  inset: 0 -25px 0 -12px;
-  z-index: -2;
-  content: "";
-  background:
-    radial-gradient(ellipse at 61% 22%, #d391381e, transparent 62%),
-    linear-gradient(90deg, #ffffff09 1px, transparent 1px),
-    linear-gradient(#ffffff09 1px, transparent 1px);
-  background-size:
-    auto,
-    57px 57px,
-    57px 57px;
-  mask-image: radial-gradient(ellipse at 59% 48%, #000 18%, transparent 80%);
-  pointer-events: none;
-}
-
 .hero-copy {
   padding: 36px clamp(18px, 3vw, 42px) 40px 0;
 }
@@ -381,9 +364,6 @@
   .landing-main {
     width: calc(100% - 26px);
     padding-top: 18px;
-  }
-  .launch-hero::before {
-    inset-inline: -10px;
   }
   .hero-copy h1 {
     font-size: clamp(49px, 13vw, 70px);

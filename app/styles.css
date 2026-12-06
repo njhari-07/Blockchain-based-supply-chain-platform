@@ -32,8 +32,66 @@
   box-sizing: border-box;
 }
 body {
+  --mosaic-tile: 40px;
+  --mosaic-glow: 0.5;
+  --mosaic-opacity: 0.38;
+  isolation: isolate;
   margin: 0;
   min-width: 320px;
+}
+body:has(.landing-main) {
+  --mosaic-glow: 0.95;
+  --mosaic-opacity: 0.84;
+}
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+body::before {
+  z-index: -2;
+  background: radial-gradient(
+    ellipse 62% 66% at 50% 47%,
+    #9b522066 0%,
+    #64371952 26%,
+    #39201335 52%,
+    transparent 92%
+  );
+  opacity: var(--mosaic-glow);
+}
+body::after {
+  z-index: -1;
+  background:
+    linear-gradient(
+        90deg,
+        var(--page) 0 1px,
+        #e39a4a36 1px 2px,
+        transparent 2px
+      )
+      center / var(--mosaic-tile) var(--mosaic-tile),
+    linear-gradient(var(--page) 0 1px, #e39a4a36 1px 2px, transparent 2px)
+      center / var(--mosaic-tile) var(--mosaic-tile),
+    conic-gradient(
+        from 90deg,
+        #e58e4652 0 25%,
+        #06100c0d 25% 50%,
+        #d8873e36 50% 75%,
+        #77401615 75%
+      )
+      center / calc(var(--mosaic-tile) * 2) calc(var(--mosaic-tile) * 2),
+    linear-gradient(145deg, #ffc37426, transparent 77%) center /
+      var(--mosaic-tile) var(--mosaic-tile);
+  mask-image: radial-gradient(
+    ellipse 64% 65% at 50% 47%,
+    #000 0%,
+    #000d 23%,
+    #0008 47%,
+    #0002 74%,
+    transparent 94%
+  );
+  opacity: var(--mosaic-opacity);
 }
 button,
 input,
@@ -435,10 +493,6 @@ code,
 .main {
   min-width: 0;
   padding: 28px clamp(17px, 3vw, 45px) 55px;
-}
-.operations-shell .main,
-.customer-shell .main {
-  background: radial-gradient(ellipse at top right, #f2aa480e, transparent 52%);
 }
 .customer-shell {
   max-width: 1130px;
@@ -1039,6 +1093,9 @@ code,
   }
 }
 @media (max-width: 575px) {
+  body {
+    --mosaic-tile: 28px;
+  }
   .topbar-inner {
     height: auto;
     min-height: 63px;
@@ -1213,6 +1270,10 @@ code,
   }
   body {
     background: white;
+  }
+  body::before,
+  body::after {
+    display: none;
   }
   .topbar,
   .sidebar,
