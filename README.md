@@ -26,6 +26,8 @@ Networks with client isolation may block direct phone-to-laptop access. The **Op
 
 In a second terminal run `npm.cmd run wallets` for the six **public Hardhat development keys**. Import the demo accounts you need into the separate MetaMask profile. Never use those keys on a live chain or fund them with real cryptocurrency. The dashboard can request the network automatically. For manual setup, use **TraceLedger Local**, chain ID **31337**, RPC URL **`http://127.0.0.1:8545`**, currency **ETH**. Select the imported wallet, then choose **Connect wallet** in Operations. The connected address and on-chain role appear in the dashboard.
 
+If MetaMask opens in your browser toolbar but TraceLedger cannot find it, check MetaMask’s **Site access** setting in your browser’s extension manager. Allow access to `http://127.0.0.1:3000`, reload the dashboard, and retry **Connect wallet**.
+
 | Account       | Demo capability                                                               |
 | ------------- | ----------------------------------------------------------------------------- |
 | Administrator | Grants roles through **Assign participant**                                   |

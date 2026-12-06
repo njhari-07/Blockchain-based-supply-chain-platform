@@ -176,10 +176,6 @@ export async function hashFile(file: File): Promise<Hex> {
   return `0x${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function getProvider(): EIP1193Provider | undefined {
-  return (window as Window & { ethereum?: EIP1193Provider }).ethereum;
-}
-
 export function makeWallet(provider: EIP1193Provider) {
   return createWalletClient({ chain: hardhat, transport: custom(provider) });
 }

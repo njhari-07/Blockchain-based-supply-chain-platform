@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -30,6 +31,7 @@ import {
   type Address,
   type ContractFunctionArgs,
   type ContractFunctionName,
+  type EIP1193Provider,
   type Hex,
 } from "viem";
 import { hardhat } from "viem/chains";
@@ -44,7 +46,6 @@ import {
 import {
   demoId,
   errorMessage,
-  getProvider,
   ledger,
   listProducts,
   loadDeployment,
@@ -62,6 +63,7 @@ import {
   type Journey,
   type Role,
 } from "./ledger";
+import { observeWalletProvider } from "./wallet-provider";
 
 type WriteName = ContractFunctionName<typeof abi, "nonpayable">;
 type WriteCall = {
@@ -91,6 +93,9 @@ export default function LedgerApp({
   const [chainId, setChainId] = useState(0);
   const [walletRoles, setWalletRoles] = useState<string[]>([]);
   const [walletError, setWalletError] = useState("");
+  const [walletProvider, setWalletProvider] = useState<EIP1193Provider>();
+  const walletDiscovery =
+    useRef<ReturnType<typeof observeWalletProvider>>(null);
   const [registry, setRegistry] = useState<Registry>([]);
   const [registryFilter, setRegistryFilter] = useState("");
   const [selected, setSelected] = useState(ops ? demoId : "");
@@ -185,7 +190,21 @@ export default function LedgerApp({
 
   useEffect(() => {
     if (!ops) return;
-    const provider = getProvider();
+    const discovery = observeWalletProvider(window, (provider) => {
+      setAccount(undefined);
+      setChainId(0);
+      setWalletProvider(provider);
+      setWalletError("");
+    });
+    walletDiscovery.current = discovery;
+    return () => {
+      discovery.stop();
+      walletDiscovery.current = null;
+    };
+  }, [ops]);
+
+  useEffect(() => {
+    const provider = walletProvider;
     if (!provider) return;
     let active = true;
     const changeAccounts = (accounts: Address[]) => {
@@ -210,7 +229,7 @@ export default function LedgerApp({
       provider.removeListener("accountsChanged", changeAccounts);
       provider.removeListener("chainChanged", changeChain);
     };
-  }, [ops]);
+  }, [walletProvider]);
 
   useEffect(() => {
     setWalletRoles([]);
@@ -253,14 +272,18 @@ export default function LedgerApp({
 
   async function connect() {
     setWalletError("");
-    const provider = getProvider();
-    if (!provider)
-      return setWalletError(
-        "Open the dashboard in a browser with MetaMask installed.",
-      );
     if (!["127.0.0.1", "localhost"].includes(window.location.hostname))
       return setWalletError(
         "Open Operations on the laptop at 127.0.0.1 to sign a local transaction.",
+      );
+    let provider = walletDiscovery.current?.refresh();
+    if (!provider) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      provider = walletDiscovery.current?.refresh();
+    }
+    if (!provider)
+      return setWalletError(
+        "Enable MetaMask and allow it to access this site in your browser’s extension settings. Reload, then try again.",
       );
     try {
       const [address] = await provider.request({
@@ -308,7 +331,7 @@ export default function LedgerApp({
 
   async function transact(call: WriteCall, nextId?: string) {
     if (!account || !deployment || busy) return;
-    const provider = getProvider();
+    const provider = walletProvider;
     if (!provider || wrongNetwork)
       return setTx({
         phase: "error",
