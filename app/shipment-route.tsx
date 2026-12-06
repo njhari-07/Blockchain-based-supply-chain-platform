@@ -29,9 +29,7 @@ export default function ShipmentRoute() {
           className="route-control"
           type="button"
           onClick={() => setPaused(!paused)}
-          aria-label={
-            paused ? "Play shipment animation" : "Pause shipment animation"
-          }
+          aria-label={paused ? "Play page animations" : "Pause page animations"}
         >
           {paused ? <Play size={15} /> : <Pause size={15} />}
         </button>
