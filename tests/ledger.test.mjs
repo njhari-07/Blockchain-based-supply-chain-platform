@@ -23,7 +23,7 @@ let evidenceHash;
 
 before(async () => {
   connection = await network.create("localDemo");
-  const transport = custom(connection.provider);
+  const transport = custom(connection.provider, { retryCount: 0 });
   const publicClient = createPublicClient({ chain: hardhat, transport });
   const wallet = createWalletClient({ chain: hardhat, transport });
   ledger = await deployLedger({
@@ -336,4 +336,206 @@ test("the verification vectors differ by one byte and hash differently", async (
     `0x${createHash("sha256").update(original).digest("hex")}`,
   );
   assert.notEqual(bytesToHex(sha256(altered)), evidenceHash);
+});
+
+async function inDistribution(label) {
+  const { manufacturer, distributor, write } = ledger;
+  const id = await ready(label);
+  await write(manufacturer, "transferCustody", [
+    id,
+    distributor,
+    await deadline(),
+    evidenceHash,
+  ]);
+  await write(distributor, "acceptCustody", [id, 1n]);
+  return id;
+}
+
+test("retail rejection preserves distributor custody until the original manufacturer accepts the return", async () => {
+  const { manufacturer, distributor, retailer, read, write, abi, admin } =
+    ledger;
+  const id = await inDistribution("TEST-RETAIL-REJECT");
+  await write(distributor, "transferCustody", [
+    id,
+    retailer,
+    await deadline(),
+    evidenceHash,
+  ]);
+  await write(retailer, "rejectCustody", [id, 2n, "Damaged on arrival"]);
+  assert.equal(
+    (await read("trackProduct", [id]))[0].custodian.toLowerCase(),
+    distributor.toLowerCase(),
+  );
+  await reverts(
+    retailer,
+    "offerReturn",
+    [id, await deadline(), evidenceHash, "Damaged"],
+    "NotCustodian",
+  );
+  const offered = await write(distributor, "offerReturn", [
+    id,
+    await deadline(),
+    evidenceHash,
+    "Carton damaged",
+  ]);
+  const [returnOffer] = parseEventLogs({
+    abi,
+    eventName: "ReturnOffered",
+    logs: offered.logs,
+  });
+  assert.equal(
+    returnOffer.args.recipient.toLowerCase(),
+    manufacturer.toLowerCase(),
+  );
+  assert.equal(returnOffer.args.evidenceHash, evidenceHash);
+  assert.equal(
+    (await read("trackProduct", [id]))[0].custodian.toLowerCase(),
+    distributor.toLowerCase(),
+  );
+  assert.equal((await read("trackReturn", [id]))[1], true);
+  await write(admin, "grantRole", [
+    keccak256(stringToHex("MANUFACTURER_ROLE")),
+    retailer,
+  ]);
+  try {
+    await reverts(retailer, "acceptCustody", [id, 3n], "InvalidRecipient");
+  } finally {
+    await write(admin, "revokeRole", [
+      keccak256(stringToHex("MANUFACTURER_ROLE")),
+      retailer,
+    ]);
+  }
+  await reverts(
+    distributor,
+    "resolveDispute",
+    [id, "Resolved before receipt"],
+    "PendingHandoff",
+  );
+  const accepted = await write(manufacturer, "acceptCustody", [id, 3n]);
+  assert.equal(
+    parseEventLogs({
+      abi,
+      eventName: "ReturnAccepted",
+      logs: accepted.logs,
+    })[0].args.previousCustodian.toLowerCase(),
+    distributor.toLowerCase(),
+  );
+  const [product, offer] = await read("trackProduct", [id]);
+  assert.equal(product.stage, 6);
+  assert.equal(product.custodian.toLowerCase(), manufacturer.toLowerCase());
+  assert.equal(product.disputed, false);
+  assert.equal(offer.number, 0n);
+  await reverts(manufacturer, "updateStatus", [id, 1], "WrongStage");
+});
+
+test("a retailer can return after accepting custody, and a rejected or expired return preserves that custody", async () => {
+  const {
+    manufacturer,
+    distributor,
+    retailer,
+    courier,
+    publicClient,
+    read,
+    write,
+    abi,
+  } = ledger;
+  const id = await inDistribution("TEST-RETAIL-RETURN");
+  await write(distributor, "transferCustody", [
+    id,
+    retailer,
+    await deadline(),
+    evidenceHash,
+  ]);
+  await write(retailer, "acceptCustody", [id, 2n]);
+  await write(retailer, "transferCustody", [
+    id,
+    courier,
+    await deadline(),
+    evidenceHash,
+  ]);
+  await write(courier, "rejectCustody", [id, 3n, "Damaged package"]);
+  assert.equal(
+    (await read("trackProduct", [id]))[0].custodian.toLowerCase(),
+    retailer.toLowerCase(),
+  );
+  await reverts(
+    retailer,
+    "offerReturn",
+    [id, await deadline(), zeroHash, "Damaged"],
+    "EvidenceRequired",
+  );
+  await write(retailer, "offerReturn", [
+    id,
+    await deadline(),
+    evidenceHash,
+    "Damaged package",
+  ]);
+  const rejected = await write(manufacturer, "rejectCustody", [
+    id,
+    4n,
+    "Shipment needs an inspection record",
+  ]);
+  assert.equal(
+    parseEventLogs({ abi, eventName: "ReturnRejected", logs: rejected.logs })
+      .length,
+    1,
+  );
+  const expires = await deadline(60n);
+  await write(retailer, "offerReturn", [
+    id,
+    expires,
+    evidenceHash,
+    "Inspection attached",
+  ]);
+  await publicClient.request({
+    method: "evm_setNextBlockTimestamp",
+    params: [Number(expires)],
+  });
+  await publicClient.request({ method: "evm_mine", params: [] });
+  await reverts(manufacturer, "acceptCustody", [id, 5n], "HandoffExpired");
+  const expiry = await write(manufacturer, "expireCustody", [id, 5n]);
+  assert.equal(
+    parseEventLogs({ abi, eventName: "ReturnExpired", logs: expiry.logs })
+      .length,
+    1,
+  );
+  const [product] = await read("trackProduct", [id]);
+  assert.equal(product.custodian.toLowerCase(), retailer.toLowerCase());
+  assert.equal(product.disputed, true);
+  await write(retailer, "offerReturn", [
+    id,
+    await deadline(),
+    evidenceHash,
+    "Replacement return offer",
+  ]);
+  await write(manufacturer, "acceptCustody", [id, 6n]);
+  assert.equal((await read("trackProduct", [id]))[0].stage, 6);
+});
+
+test("a second deployment preserves existing products and prevents duplicate identifiers", async () => {
+  const id = await register("TEST-OLD-REGISTRY");
+  const upgraded = await deployLedger(ledger, ledger.address);
+  await assert.rejects(
+    upgraded.simulate(upgraded.manufacturer, "registerProduct", [
+      "TEST-OLD-REGISTRY",
+      "Duplicate",
+      "B-01",
+    ]),
+    /DuplicateProduct/,
+  );
+  assert.equal(
+    (await ledger.read("trackProduct", [id]))[0].labelId,
+    "TEST-OLD-REGISTRY",
+  );
+  await upgraded.write(upgraded.manufacturer, "registerProduct", [
+    "TEST-NEW-REGISTRY",
+    "New",
+    "B-02",
+  ]);
+  assert.equal(
+    (
+      await upgraded.read("trackReturn", [productKey("TEST-NEW-REGISTRY")])
+    )[0].toLowerCase(),
+    upgraded.manufacturer.toLowerCase(),
+  );
 });

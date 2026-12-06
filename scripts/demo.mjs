@@ -10,6 +10,7 @@ import {
   deployLedger,
   productKey,
   root,
+  seedReturnExample,
   startNode,
   stopChild,
 } from "./local-chain.mjs";
@@ -142,6 +143,7 @@ try {
       await publicClient.request({ method: "evm_mine", params: [] });
     }
   }
+  await seedReturnExample(ledger, evidenceHash);
 
   await mkdir(new URL("../public/", import.meta.url), { recursive: true });
   await writeFile(
@@ -152,6 +154,7 @@ try {
         block: Number(ledger.deployment.blockNumber),
         deploymentHash: ledger.deployment.transactionHash,
         chainId: 31337,
+        returnsEnabled: true,
         accounts: {
           admin: ledger.admin,
           manufacturer,

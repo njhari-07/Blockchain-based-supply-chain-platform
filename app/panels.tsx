@@ -29,7 +29,9 @@ import {
   hashFile,
   offerExpired,
   participant,
+  returnedStage,
   short,
+  stageLabel,
   stages,
   timeLabel,
 } from "./ledger";
@@ -52,21 +54,45 @@ function eventTitle(event: JourneyLog) {
       return "Handoff expired";
     case "DisputeResolved":
       return "Dispute resolved";
+    case "ReturnOffered":
+      return "Return offered to manufacturer";
+    case "ReturnAccepted":
+      return "Return accepted · Back with manufacturer";
+    case "ReturnRejected":
+      return "Return rejected · Disputed";
+    case "ReturnCancelled":
+      return "Return cancelled";
+    case "ReturnExpired":
+      return "Return expired";
     default:
       return "Contract event";
   }
 }
 
-function eventNote(event: JourneyLog, deploy: Deployment) {
+function eventNote(event: JourneyLog, journey: Journey, deploy: Deployment) {
   switch (event.eventName) {
     case "HandoffOffered":
       return `Offer #${event.args.number} to ${participant(deploy, event.args.recipient)} · expires ${timeLabel(event.args.deadline)}`;
     case "HandoffAccepted":
       return `Accepted from ${participant(deploy, event.args.previousCustodian)} · offer #${event.args.number}`;
     case "HandoffRejected":
-      return event.args.reason;
+    case "ReturnRejected": {
+      const offer = journey.logs.find(
+        (entry) =>
+          (entry.eventName === "HandoffOffered" ||
+            entry.eventName === "ReturnOffered") &&
+          entry.args.number === event.args.number,
+      );
+      return offer && "actor" in offer.args
+        ? `${event.args.reason} · Custody stayed with ${participant(deploy, offer.args.actor)}.`
+        : event.args.reason;
+    }
     case "DisputeResolved":
       return event.args.note;
+    case "ReturnOffered":
+      return `${event.args.reason} · Offer #${event.args.number} to ${participant(deploy, event.args.recipient)} · expires ${timeLabel(event.args.deadline)}`;
+    case "ReturnAccepted":
+      return `Accepted from ${participant(deploy, event.args.previousCustodian)} · offer #${event.args.number}`;
     default:
       return "";
   }
@@ -250,18 +276,22 @@ export function Timeline({
       <ol className="timeline">
         {journey.logs.map((entry) => {
           const timestamp = journey.timestamps.get(entry.blockNumber);
-          const note = eventNote(entry, deployment);
+          const note = eventNote(entry, journey, deployment);
+          const rejected =
+            entry.eventName === "HandoffRejected" ||
+            entry.eventName === "ReturnRejected";
+          const offered =
+            entry.eventName === "HandoffOffered" ||
+            entry.eventName === "ReturnOffered";
           return (
             <li
               className="event"
               key={`${entry.transactionHash}:${entry.logIndex}`}
             >
-              <span
-                className={`event-icon ${entry.eventName === "HandoffRejected" ? "issue" : ""}`}
-              >
-                {entry.eventName === "HandoffOffered" ? (
+              <span className={`event-icon ${rejected ? "issue" : ""}`}>
+                {offered ? (
                   <ArrowRight size={15} />
-                ) : entry.eventName === "HandoffRejected" ? (
+                ) : rejected ? (
                   <CircleAlert size={15} />
                 ) : (
                   <ClipboardCheck size={15} />
@@ -285,10 +315,13 @@ export function Timeline({
                   entry={entry}
                   deployment={deployment}
                 />
-                {entry.eventName === "HandoffOffered" && (
+                {offered && (
                   <details className="receipt">
                     <summary>
-                      <ShieldCheck size={14} /> Verify handoff evidence{" "}
+                      <ShieldCheck size={14} />{" "}
+                      {entry.eventName === "ReturnOffered"
+                        ? "Verify return evidence"
+                        : "Verify handoff evidence"}{" "}
                       <ChevronDown size={13} />
                     </summary>
                     <Evidence expected={entry.args.evidenceHash} />
@@ -444,13 +477,23 @@ export function ProductSummary({
   const { product, offer } = journey;
   const expired = offerExpired(journey);
   const pending = Boolean(offer.number) && !expired;
-  const status = product.disputed
-    ? "Disputed"
-    : pending
-      ? "Handoff pending"
-      : expired
-        ? "Handoff expired"
-        : stages[product.stage];
+  const offerLabel = journey.returnOffer ? "Return" : "Handoff";
+  const status = pending
+    ? `${offerLabel} pending`
+    : expired
+      ? `${offerLabel} expired`
+      : product.disputed
+        ? "Disputed"
+        : stageLabel(product.stage);
+  const returned = product.stage === returnedStage;
+  const lastProgress = journey.logs.find(
+    (log) =>
+      log.eventName === "HandoffAccepted" || log.eventName === "StatusUpdated",
+  );
+  const forwardStage =
+    returned && lastProgress && "stage" in lastProgress.args
+      ? lastProgress.args.stage
+      : product.stage;
   return (
     <section className="card product-card" aria-labelledby="product-heading">
       <div className="product-heading">
@@ -462,7 +505,7 @@ export function ProductSummary({
           <h2 id="product-heading">{product.name}</h2>
         </div>
         <span
-          className={`pill ${product.disputed ? "danger" : pending || expired ? "warning" : "good"}`}
+          className={`pill ${pending || expired ? "warning" : product.disputed ? "danger" : "good"}`}
         >
           <i /> {status}
         </span>
@@ -491,16 +534,22 @@ export function ProductSummary({
           <li
             key={stage}
             className={
-              index === product.stage
+              !returned && index === forwardStage
                 ? "current"
-                : index < product.stage
+                : index < forwardStage || (returned && index === forwardStage)
                   ? "complete"
                   : ""
             }
-            aria-current={index === product.stage ? "step" : undefined}
+            aria-current={
+              !returned && index === forwardStage ? "step" : undefined
+            }
           >
             <span>
-              {index < product.stage ? <BadgeCheck size={15} /> : index + 1}
+              {index < forwardStage || (returned && index === forwardStage) ? (
+                <BadgeCheck size={15} />
+              ) : (
+                index + 1
+              )}
             </span>
             <strong>{stage}</strong>
           </li>
@@ -525,6 +574,7 @@ export function HandoffPanel({
     name:
       | "updateStatus"
       | "transferCustody"
+      | "offerReturn"
       | "acceptCustody"
       | "rejectCustody"
       | "resolveDispute"
@@ -543,11 +593,25 @@ export function HandoffPanel({
   const [fileError, setFileError] = useState("");
   const [hashing, setHashing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [returning, setReturning] = useState(false);
   const { product, offer } = journey;
   const custodian = addressEqual(account, product.custodian);
   const recipient = addressEqual(account, offer.recipient);
   const expired = offerExpired(journey);
   const pending = Boolean(offer.number) && !expired;
+  const canReturnStage = product.stage >= 2 && product.stage <= 4;
+  const canReturn =
+    custodian &&
+    !pending &&
+    canReturnStage &&
+    Boolean(journey.manufacturer) &&
+    !addressEqual(account, journey.manufacturer);
+  const canForward =
+    custodian &&
+    !pending &&
+    !product.disputed &&
+    product.stage >= 1 &&
+    product.stage <= 3;
   const nextRole =
     product.stage === 1
       ? "distributor"
@@ -562,9 +626,9 @@ export function HandoffPanel({
           <h2 id="handoff-heading">Custody actions</h2>
           <p className="small subtle">
             {pending
-              ? `Offer #${offer.number} to ${participant(deployment, offer.recipient)}`
+              ? `${journey.returnOffer ? "Return" : "Offer"} #${offer.number} to ${participant(deployment, offer.recipient)}`
               : product.disputed
-                ? "The current custodian can record a resolution."
+                ? "Custody stays with the current holder until another offer is accepted."
                 : "Actions follow the product stage and connected wallet."}
           </p>
         </div>
@@ -575,7 +639,7 @@ export function HandoffPanel({
           Connect a participant wallet to sign a transaction.
         </p>
       )}
-      {account && product.disputed && custodian && (
+      {account && product.disputed && custodian && !pending && !returning && (
         <form
           className="action-form"
           onSubmit={(event) => {
@@ -600,7 +664,7 @@ export function HandoffPanel({
           </button>
         </form>
       )}
-      {account && product.disputed && !custodian && (
+      {account && product.disputed && !custodian && !pending && (
         <p className="soft-note">
           Waiting for a resolution from the current custodian.
         </p>
@@ -613,14 +677,19 @@ export function HandoffPanel({
               disabled={busy}
               onClick={() => void submit("acceptCustody", {})}
             >
-              Accept custody <ArrowRight size={16} />
+              {journey.returnOffer ? "Accept return" : "Accept custody"}{" "}
+              <ArrowRight size={16} />
             </button>
             <button
               className="button ghost"
               disabled={busy}
               onClick={() => setRejecting(!rejecting)}
             >
-              {rejecting ? "Close rejection form" : "Reject handoff"}
+              {rejecting
+                ? "Close rejection form"
+                : journey.returnOffer
+                  ? "Reject return"
+                  : "Reject handoff"}
             </button>
           </div>
           {rejecting && (
@@ -653,7 +722,9 @@ export function HandoffPanel({
       {account && pending && custodian && (
         <div className="action-body">
           <p className="small subtle">
-            Custody stays with you until the recipient accepts.
+            {journey.returnOffer
+              ? "Custody stays with you until the manufacturer accepts the return."
+              : "Custody stays with you until the recipient accepts."}
           </p>
           <button
             className="button ghost"
@@ -686,6 +757,7 @@ export function HandoffPanel({
       {account &&
         !pending &&
         !product.disputed &&
+        !returning &&
         custodian &&
         (product.stage === 0 || product.stage === 4) && (
           <div className="action-body">
@@ -704,101 +776,152 @@ export function HandoffPanel({
             </button>
           </div>
         )}
-      {account &&
-        !pending &&
-        !product.disputed &&
-        custodian &&
-        product.stage >= 1 &&
-        product.stage <= 3 && (
-          <form
-            className="action-form handoff-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              const to = String(data.get("recipient")).trim();
-              if (!isAddress(to) || !evidence)
-                return setFileError(
-                  "Enter a valid recipient address and choose an evidence file.",
-                );
-              void submit("transferCustody", {
-                recipient: to,
-                deadline: BigInt(data.get("seconds") as string),
-                hash: evidence.hash,
-              });
+      {canReturn && (
+        <div className="action-body">
+          <button
+            className="button ghost"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setReturning(!returning);
+              setEvidence(undefined);
+              setFileError("");
             }}
           >
-            <label className="recipient-input">
-              Recipient wallet
-              <input
-                name="recipient"
-                defaultValue={deployment.accounts[nextRole]}
-                required
-              />
-            </label>
-            <label>
-              Accept within
-              <select name="seconds" defaultValue="86400">
-                <option value="900">15 minutes</option>
-                <option value="3600">1 hour</option>
-                <option value="86400">24 hours</option>
-                <option value="259200">3 days</option>
-              </select>
-            </label>
+            {returning ? "Close return form" : "Return to manufacturer"}
+          </button>
+        </div>
+      )}
+      {custodian && !pending && canReturnStage && !journey.manufacturer && (
+        <p className="small subtle">
+          This product is on the original contract. Newly registered products
+          support manufacturer returns.
+        </p>
+      )}
+      {(returning ? canReturn : canForward) && (
+        <form
+          key={returning ? "return" : "forward"}
+          className="action-form handoff-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const deadline = BigInt(data.get("seconds") as string);
+            if (returning) {
+              const reason = String(data.get("reason") ?? "").trim();
+              if (!reason || !evidence)
+                return setFileError(
+                  "Enter a return reason and choose an evidence file.",
+                );
+              void submit("offerReturn", {
+                deadline,
+                hash: evidence.hash,
+                text: reason,
+              });
+              return;
+            }
+            const to = String(data.get("recipient")).trim();
+            if (!isAddress(to) || !evidence)
+              return setFileError(
+                "Enter a valid recipient address and choose an evidence file.",
+              );
+            void submit("transferCustody", {
+              recipient: to,
+              deadline,
+              hash: evidence.hash,
+            });
+          }}
+        >
+          <label className="recipient-input">
+            {returning ? "Original manufacturer wallet" : "Recipient wallet"}
+            <input
+              name="recipient"
+              defaultValue={
+                returning ? journey.manufacturer : deployment.accounts[nextRole]
+              }
+              readOnly={returning}
+              required
+            />
+          </label>
+          {returning && (
             <label className="handoff-evidence">
-              Evidence file
+              Public return reason
               <input
-                type="file"
+                name="reason"
+                maxLength={160}
+                placeholder="e.g. Package damaged in transit"
                 required
-                disabled={hashing || busy}
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  setEvidence(undefined);
-                  setFileError("");
-                  if (!file) return;
-                  setHashing(true);
-                  try {
-                    setEvidence({
-                      name: file.name,
-                      hash: await hashFile(file),
-                    });
-                  } catch (error) {
-                    setFileError(errorMessage(error));
-                  } finally {
-                    setHashing(false);
-                  }
-                }}
               />
-              <span className="small subtle">
-                {hashing
-                  ? "Hashing file…"
-                  : "Only the SHA-256 fingerprint is recorded publicly."}
-              </span>
             </label>
-            {evidence && (
-              <code className="hash evidence-preview">{evidence.hash}</code>
-            )}
-            {fileError && (
-              <p className="small error" role="alert">
-                {fileError}
-              </p>
-            )}
-            <button
-              className="button primary"
-              disabled={busy || hashing || !evidence}
-            >
-              Offer handoff <ArrowRight size={16} />
-            </button>
-          </form>
-        )}
+          )}
+          <label>
+            Accept within
+            <select name="seconds" defaultValue="86400">
+              <option value="900">15 minutes</option>
+              <option value="3600">1 hour</option>
+              <option value="86400">24 hours</option>
+              <option value="259200">3 days</option>
+            </select>
+          </label>
+          <label className="handoff-evidence">
+            Evidence file
+            <input
+              type="file"
+              required
+              disabled={hashing || busy}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                setEvidence(undefined);
+                setFileError("");
+                if (!file) return;
+                setHashing(true);
+                try {
+                  setEvidence({
+                    name: file.name,
+                    hash: await hashFile(file),
+                  });
+                } catch (error) {
+                  setFileError(errorMessage(error));
+                } finally {
+                  setHashing(false);
+                }
+              }}
+            />
+            <span className="small subtle">
+              {hashing
+                ? "Hashing file…"
+                : "Only the SHA-256 fingerprint is recorded publicly."}
+            </span>
+          </label>
+          {evidence && (
+            <code className="hash evidence-preview">{evidence.hash}</code>
+          )}
+          {fileError && (
+            <p className="small error" role="alert">
+              {fileError}
+            </p>
+          )}
+          <button
+            className="button primary"
+            disabled={busy || hashing || !evidence}
+          >
+            {returning ? "Offer return" : "Offer handoff"}{" "}
+            <ArrowRight size={16} />
+          </button>
+        </form>
+      )}
       {account &&
         !pending &&
         !product.disputed &&
         !expired &&
-        (product.stage === 5 || !custodian) && (
+        (product.stage === 5 ||
+          product.stage === returnedStage ||
+          !custodian) && (
           <p className="soft-note">
             {product.stage === 5
               ? "This product has reached delivery."
-              : "Only the current custodian can start the next step."}
+              : product.stage === returnedStage
+                ? "The manufacturer has received this return."
+                : "Only the current custodian can start the next step."}
           </p>
         )}
     </section>

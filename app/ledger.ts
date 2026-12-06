@@ -32,6 +32,9 @@ export const stages = [
   "Out for Delivery",
   "Delivered",
 ] as const;
+export const returnedStage = 6;
+export const stageLabel = (stage: number) =>
+  stage === returnedStage ? "Returned to manufacturer" : stages[stage];
 export const localRpc = "http://127.0.0.1:8545";
 export const demoId = "TL-COF-1042";
 export const normalizeId = (value: string) => value.trim().toUpperCase();
@@ -62,6 +65,8 @@ export type Deployment = {
     Address
   >;
   labelOrigin: string;
+  returnsEnabled?: boolean;
+  previous?: Deployment;
 };
 
 export const makeReader = () =>
@@ -87,10 +92,11 @@ export async function loadDeployment(): Promise<Deployment> {
 }
 
 export async function listProducts(reader: Reader, deployment: Deployment) {
-  const start = BigInt(deployment.block);
   const logs = await reader.getLogs({
-    address: deployment.address,
-    fromBlock: start,
+    address: deployment.previous
+      ? [deployment.address, deployment.previous.address]
+      : deployment.address,
+    fromBlock: BigInt(deployment.previous?.block ?? deployment.block),
     event: getAbiItem({ abi, name: "ProductRegistered" }),
     strict: true,
   });
@@ -104,7 +110,17 @@ export async function loadProduct(
 ) {
   const id = productKey(label);
   const block = await reader.getBlock({ blockTag: "latest" });
-  const [[product, offer], allLogs] = await Promise.all([
+  if (deployment.previous) {
+    const original = await reader.getLogs({
+      address: deployment.previous.address,
+      event: getAbiItem({ abi, name: "ProductRegistered" }),
+      args: { id },
+      fromBlock: BigInt(deployment.previous.block),
+      toBlock: block.number,
+    });
+    if (original.length) deployment = deployment.previous;
+  }
+  const [[product, offer], allLogs, returnDetails] = await Promise.all([
     reader.readContract({
       ...ledger(deployment),
       functionName: "trackProduct",
@@ -122,6 +138,14 @@ export async function loadProduct(
         },
       ],
     }),
+    deployment.returnsEnabled
+      ? reader.readContract({
+          ...ledger(deployment),
+          functionName: "trackReturn",
+          args: [id],
+          blockNumber: block.number,
+        })
+      : undefined,
   ]);
   const logs = parseEventLogs({
     abi,
@@ -145,6 +169,9 @@ export async function loadProduct(
   return {
     product,
     offer,
+    deployment,
+    manufacturer: returnDetails?.[0],
+    returnOffer: returnDetails?.[1] ?? false,
     logs,
     timestamps,
     blockTimestamp: block.timestamp,
@@ -198,7 +225,7 @@ export function errorMessage(error: unknown): string {
         DuplicateProduct: "This product ID is already registered.",
         NotCustodian: "Only the current custodian can do that.",
         InvalidRecipient:
-          "Only the nominated recipient with the correct role can accept or reject this offer.",
+          "This action requires the nominated recipient with the correct role.",
         AccessControlUnauthorizedAccount:
           "The connected wallet lacks the required role.",
         WrongStage: "That change is unavailable at the current product stage.",

@@ -7,6 +7,7 @@ import {
   http,
   keccak256,
   stringToHex,
+  zeroAddress,
 } from "viem";
 import { hardhat } from "viem/chains";
 
@@ -59,7 +60,7 @@ export async function connectNode(child, port) {
   const publicClient = createPublicClient({ chain: hardhat, transport });
   const wallet = createWalletClient({ chain: hardhat, transport });
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null)
+    if (child && child.exitCode !== null)
       throw new Error(`Hardhat exited with code ${child.exitCode}.`);
     try {
       const accounts = await wallet.getAddresses();
@@ -72,7 +73,7 @@ export async function connectNode(child, port) {
   throw new Error(`Hardhat did not open port ${port}.`);
 }
 
-export async function deployLedger(connection) {
+export async function deployLedger(connection, previousLedger = zeroAddress) {
   const { abi, bytecode } = await import("../generated/contract.mjs");
   const { wallet, publicClient, accounts } = connection;
   const [admin, manufacturer, distributor, retailer, courier] = accounts;
@@ -83,7 +84,12 @@ export async function deployLedger(connection) {
       checkReplacement: false,
     });
   const deployment = await getReceipt(
-    await wallet.deployContract({ account: admin, abi, bytecode }),
+    await wallet.deployContract({
+      account: admin,
+      abi,
+      bytecode,
+      args: [previousLedger],
+    }),
   );
   const address = deployment.contractAddress;
   if (deployment.status !== "success" || !address)
@@ -120,4 +126,30 @@ export async function deployLedger(connection) {
     courier,
     deployment,
   };
+}
+
+export const returnDemoId = "TL-RETURN-1046";
+
+export async function seedReturnExample(ledger, evidenceHash) {
+  const { publicClient, write, manufacturer, distributor, retailer } = ledger;
+  const id = productKey(returnDemoId);
+  await write(manufacturer, "registerProduct", [
+    returnDemoId,
+    "Arabica Coffee · Return demo",
+    "COF-DEC-046",
+  ]);
+  await write(manufacturer, "updateStatus", [id, 1]);
+  for (const [sender, recipient, offer] of [
+    [manufacturer, distributor, 1n],
+    [distributor, retailer, 2n],
+  ]) {
+    const deadline = (await publicClient.getBlock()).timestamp + 86400n;
+    await write(sender, "transferCustody", [
+      id,
+      recipient,
+      deadline,
+      evidenceHash,
+    ]);
+    await write(recipient, "acceptCustody", [id, offer]);
+  }
 }

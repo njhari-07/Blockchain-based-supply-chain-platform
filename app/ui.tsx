@@ -126,6 +126,9 @@ export default function LedgerApp({
       ? formatEther(walletBalance.wei)
       : undefined;
   const current = view?.id === selected ? view : undefined;
+  const journey = current?.journey;
+  const roleDeployment =
+    panel === "record" ? (journey?.deployment ?? deployment) : deployment;
   const customerUrl = selected
     ? `/track?id=${encodeURIComponent(selected)}`
     : "/track";
@@ -246,13 +249,13 @@ export default function LedgerApp({
 
   useEffect(() => {
     setWalletRoles([]);
-    if (!deployment || !account || wrongNetwork) return;
+    if (!roleDeployment || !account || wrongNetwork) return;
     let active = true;
     const names = ["Administrator", ...roles];
     void Promise.all(
       [zeroHash, ...roles.map(roleKey)].map((key) =>
         reader.readContract({
-          ...ledger(deployment),
+          ...ledger(roleDeployment),
           functionName: "hasRole",
           args: [key, account],
         }),
@@ -266,7 +269,7 @@ export default function LedgerApp({
     return () => {
       active = false;
     };
-  }, [deployment, reader, account, wrongNetwork, revision]);
+  }, [roleDeployment, reader, account, wrongNetwork, revision]);
 
   useEffect(() => {
     if (!deployment || !account || wrongNetwork) return;
@@ -358,8 +361,12 @@ export default function LedgerApp({
     }
   }
 
-  async function transact(call: WriteCall, nextId?: string) {
-    if (!account || !deployment || busy) return;
+  async function transact(
+    call: WriteCall,
+    nextId?: string,
+    target = deployment,
+  ) {
+    if (!account || !target || busy) return;
     const provider = walletProvider;
     if (!provider || wrongNetwork)
       return setTx({
@@ -371,7 +378,7 @@ export default function LedgerApp({
       const data = encodeFunctionData(call);
       try {
         await reader.call({
-          to: deployment.address,
+          to: target.address,
           account,
           data,
           blockTag: "pending",
@@ -379,7 +386,7 @@ export default function LedgerApp({
       } catch (error) {
         if (!(error instanceof Error)) throw error;
         throw getContractError(error, {
-          ...ledger(deployment),
+          ...ledger(target),
           sender: account,
           functionName: call.functionName,
           args: call.args,
@@ -389,7 +396,7 @@ export default function LedgerApp({
       const hash = await wallet.sendTransaction({
         account,
         chain: hardhat,
-        to: deployment.address,
+        to: target.address,
         data,
       });
       setTx({
@@ -451,9 +458,10 @@ export default function LedgerApp({
     });
   }
 
-  const journey = current?.journey;
   const latestEvidence = journey?.logs.find(
-    (entry) => entry.eventName === "HandoffOffered",
+    (entry) =>
+      entry.eventName === "HandoffOffered" ||
+      entry.eventName === "ReturnOffered",
   );
   const filtered = registry.filter((item) =>
     `${item.labelId} ${item.name}`
@@ -787,31 +795,48 @@ export default function LedgerApp({
           {journey && deployment && panel === "record" && (
             <div className="record-layout">
               <div className="record-primary">
-                <ProductSummary journey={journey} deployment={deployment} />
+                <ProductSummary
+                  journey={journey}
+                  deployment={journey.deployment}
+                />
                 {ops && (
                   <HandoffPanel
                     key={`${selected}:${journey.offer.number}:${journey.product.stage}:${journey.product.disputed}`}
                     journey={journey}
-                    deployment={deployment}
+                    deployment={journey.deployment}
                     account={wrongNetwork ? undefined : account}
                     busy={busy}
                     submit={async (name, values) => {
                       const id = productKey(selected);
                       const number = journey.offer.number;
+                      const send = (call: WriteCall) =>
+                        transact(call, undefined, journey.deployment);
                       switch (name) {
                         case "updateStatus":
-                          return transact({
+                          return send({
                             abi,
                             functionName: name,
                             args: [id, values.stage!],
                           });
-                        case "transferCustody": {
+                        case "transferCustody":
+                        case "offerReturn": {
                           const now = BigInt(Math.floor(Date.now() / 1000));
                           const start =
                             now > journey.blockTimestamp
                               ? now
                               : journey.blockTimestamp;
-                          return transact({
+                          if (name === "offerReturn")
+                            return send({
+                              abi,
+                              functionName: name,
+                              args: [
+                                id,
+                                start + values.deadline!,
+                                values.hash!,
+                                values.text!,
+                              ],
+                            });
+                          return send({
                             abi,
                             functionName: name,
                             args: [
@@ -823,19 +848,19 @@ export default function LedgerApp({
                           });
                         }
                         case "resolveDispute":
-                          return transact({
+                          return send({
                             abi,
                             functionName: name,
                             args: [id, values.text!],
                           });
                         case "rejectCustody":
-                          return transact({
+                          return send({
                             abi,
                             functionName: name,
                             args: [id, number, values.text!],
                           });
                         default:
-                          return transact({
+                          return send({
                             abi,
                             functionName: name,
                             args: [id, number],
@@ -847,7 +872,7 @@ export default function LedgerApp({
                 <Timeline
                   journey={journey}
                   reader={reader}
-                  deployment={deployment}
+                  deployment={journey.deployment}
                 />
               </div>
               <aside className="record-aside">
@@ -867,8 +892,10 @@ export default function LedgerApp({
                       <div>
                         <h2 id="verify-heading">Verify evidence</h2>
                         <p className="small subtle">
-                          Latest handoff · offer #
-                          {latestEvidence.args.number.toString()}
+                          {latestEvidence.eventName === "ReturnOffered"
+                            ? "Latest return"
+                            : "Latest handoff"}{" "}
+                          · offer #{latestEvidence.args.number.toString()}
                         </p>
                       </div>
                       <Fingerprint size={19} className="subtle" />
@@ -878,7 +905,7 @@ export default function LedgerApp({
                       expected={latestEvidence.args.evidenceHash}
                       example={
                         latestEvidence.args.evidenceHash ===
-                        deployment.sampleHash
+                        journey.deployment.sampleHash
                       }
                     />
                   </section>

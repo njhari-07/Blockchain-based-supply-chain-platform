@@ -10,6 +10,7 @@
     "compile": "node scripts/compile.mjs",
     "test": "node scripts/compile.mjs && node --test tests/*.test.mjs",
     "demo": "node scripts/demo.mjs",
+    "enable-returns": "node scripts/compile.mjs && node scripts/enable-returns.mjs",
     "wallets": "node scripts/demo-wallets.mjs",
     "build": "node scripts/compile.mjs && next build",
     "typecheck": "node scripts/compile.mjs && tsc --noEmit"

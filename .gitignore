@@ -4,6 +4,8 @@ next-env.d.ts
 *.tsbuildinfo
 .env*
 public/deployment.json
+.traceledger-returns.lock
+.traceledger-deployment-next.json
 generated/
 artifacts/
 cache/

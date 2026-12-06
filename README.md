@@ -48,6 +48,15 @@ Operations shows the connected wallet's live ETH balance on TraceLedger Local be
 
 To demonstrate a new rejection live, have the nominated receiver reject a pending offer before its deadline. The current custodian can record the corrective action to resolve the dispute and offer a new handoff. Don’t include private shipment details in a rejection reason or resolution note, since both go into public event logs.
 
+## Rejections and manufacturer returns
+
+- If a retailer rejects an incoming offer, the distributor retains custody. If the retailer had already accepted custody and the courier rejects the next offer, the retailer retains custody. The journey records who rejected the offer and who kept custody.
+- From **In Distribution**, **At Retail**, or **Out for Delivery**, the current custodian can choose **Return to manufacturer**, enter a reason, attach evidence, and sign the offer. The recipient is the wallet that originally registered the product.
+- The original manufacturer chooses **Accept return** to receive custody. The product then shows **Returned to manufacturer**. If the manufacturer rejects, the offer expires, or the sender cancels it, the sender keeps custody and the dispute stays open.
+- Try **TL-RETURN-1046**, which is already at retail. Sign the return as the Retailer and accept it as the Manufacturer. The customer tracker shows the return reason, accepted event, and evidence verification.
+
+A fresh demo has returns enabled. For a running demo built with the original contract, `npm.cmd run enable-returns` deploys the new contract beside the original on the same local chain. Refresh to use the new deployment for new registrations. Existing IDs and QR links continue to show their original records, and those records still support the original forward workflow.
+
 ## Architecture
 
 ```mermaid

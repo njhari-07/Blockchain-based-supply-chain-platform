@@ -9,7 +9,7 @@ contract TraceLedger is AccessControl {
     bytes32 public constant RETAILER_ROLE = keccak256("RETAILER_ROLE");
     bytes32 public constant COURIER_ROLE = keccak256("COURIER_ROLE");
 
-    enum Stage { Manufactured, ReadyForDispatch, InDistribution, AtRetail, OutForDelivery, Delivered }
+    enum Stage { Manufactured, ReadyForDispatch, InDistribution, AtRetail, OutForDelivery, Delivered, Returned }
 
     struct Product {
         string labelId;
@@ -30,6 +30,9 @@ contract TraceLedger is AccessControl {
 
     mapping(bytes32 => Product) private products;
     mapping(bytes32 => Offer) private offers;
+    mapping(bytes32 => address) private manufacturers;
+    mapping(bytes32 => bool) private returnOffers;
+    address private immutable previousLedger;
 
     error UnknownProduct();
     error DuplicateProduct();
@@ -55,8 +58,14 @@ contract TraceLedger is AccessControl {
     event HandoffCancelled(bytes32 indexed id, address indexed actor, uint64 number);
     event HandoffExpiredRecorded(bytes32 indexed id, address indexed actor, uint64 number);
     event DisputeResolved(bytes32 indexed id, address indexed actor, string note);
+    event ReturnOffered(bytes32 indexed id, address indexed actor, uint64 number, address recipient, uint64 deadline, bytes32 evidenceHash, string reason);
+    event ReturnAccepted(bytes32 indexed id, address indexed actor, uint64 number, address previousCustodian);
+    event ReturnRejected(bytes32 indexed id, address indexed actor, uint64 number, string reason);
+    event ReturnCancelled(bytes32 indexed id, address indexed actor, uint64 number);
+    event ReturnExpired(bytes32 indexed id, address indexed actor, uint64 number);
 
-    constructor() {
+    constructor(address previousLedgerAddress) {
+        previousLedger = previousLedgerAddress;
         _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
     }
 
@@ -74,12 +83,22 @@ contract TraceLedger is AccessControl {
         _validateText(batch, 40);
         bytes32 id = keccak256(label);
         if (products[id].custodian != address(0)) revert DuplicateProduct();
+        if (previousLedger != address(0)) {
+            (bool alreadyRegistered, ) = previousLedger.staticcall(abi.encodeCall(this.trackProduct, (id)));
+            if (alreadyRegistered) revert DuplicateProduct();
+        }
         products[id] = Product(labelId, name, batch, msg.sender, Stage.Manufactured, false, 0);
+        manufacturers[id] = msg.sender;
         emit ProductRegistered(id, msg.sender, labelId, name, batch);
     }
 
     function trackProduct(bytes32 id) external view returns (Product memory product, Offer memory offer) {
         return (_product(id), offers[id]);
+    }
+
+    function trackReturn(bytes32 id) external view returns (address manufacturer, bool returnPending) {
+        _product(id);
+        return (manufacturers[id], returnOffers[id]);
     }
 
     function updateStatus(bytes32 id, Stage nextStage) external {
@@ -102,41 +121,62 @@ contract TraceLedger is AccessControl {
         (bytes32 senderRole, bytes32 recipientRole, ) = _handoffRoles(product.stage);
         _checkRole(senderRole);
         if (recipient == address(0) || recipient == msg.sender || !hasRole(recipientRole, recipient)) revert InvalidRecipient();
+        uint64 number = _storeOffer(id, product, recipient, deadline, evidenceHash);
+        emit HandoffOffered(id, msg.sender, number, recipient, deadline, evidenceHash);
+    }
+
+    function offerReturn(bytes32 id, uint64 deadline, bytes32 evidenceHash, string calldata reason) external {
+        Product storage product = _custody(id);
+        if (product.stage != Stage.InDistribution && product.stage != Stage.AtRetail && product.stage != Stage.OutForDelivery) revert WrongStage();
+        _checkRole(_custodianRole(product.stage));
+        address manufacturer = manufacturers[id];
+        if (manufacturer == msg.sender || !hasRole(MANUFACTURER_ROLE, manufacturer)) revert InvalidRecipient();
+        _validateText(reason, 160);
+        uint64 number = _storeOffer(id, product, manufacturer, deadline, evidenceHash);
+        product.disputed = true;
+        returnOffers[id] = true;
+        emit ReturnOffered(id, msg.sender, number, manufacturer, deadline, evidenceHash, reason);
+    }
+
+    function _storeOffer(bytes32 id, Product storage product, address recipient, uint64 deadline, bytes32 evidenceHash)
+        private returns (uint64 number)
+    {
         if (deadline <= block.timestamp) revert InvalidDeadline();
         if (evidenceHash == bytes32(0)) revert EvidenceRequired();
-        if (offers[id].number != 0) {
-            if (block.timestamp < offers[id].deadline) revert PendingHandoff();
-            _removeExpiredOffer(id, offers[id].number);
-        }
-        uint64 number = ++product.lastOfferId;
+        _clearExpiredOffer(id);
+        number = ++product.lastOfferId;
         offers[id] = Offer(recipient, deadline, number, evidenceHash);
-        emit HandoffOffered(id, msg.sender, number, recipient, deadline, evidenceHash);
     }
 
     function acceptCustody(bytes32 id, uint64 number) external {
         (Product storage product, Offer storage offer) = _respondToOffer(id, number);
-        (, , Stage nextStage) = _handoffRoles(product.stage);
         address previousCustodian = product.custodian;
         product.custodian = offer.recipient;
-        product.stage = nextStage;
-        delete offers[id];
-        emit HandoffAccepted(id, msg.sender, number, previousCustodian, nextStage);
+        if (_deleteOffer(id)) {
+            product.stage = Stage.Returned;
+            product.disputed = false;
+            emit ReturnAccepted(id, msg.sender, number, previousCustodian);
+        } else {
+            (, , Stage nextStage) = _handoffRoles(product.stage);
+            product.stage = nextStage;
+            emit HandoffAccepted(id, msg.sender, number, previousCustodian, nextStage);
+        }
     }
 
     function rejectCustody(bytes32 id, uint64 number, string calldata reason) external {
         (Product storage product, ) = _respondToOffer(id, number);
         _validateText(reason, 160);
         product.disputed = true;
-        delete offers[id];
-        emit HandoffRejected(id, msg.sender, number, reason);
+        if (_deleteOffer(id)) emit ReturnRejected(id, msg.sender, number, reason);
+        else emit HandoffRejected(id, msg.sender, number, reason);
     }
 
     function resolveDispute(bytes32 id, string calldata note) external {
         Product storage product = _custody(id);
         if (!product.disputed) revert NoDispute();
-        (bytes32 senderRole, , ) = _handoffRoles(product.stage);
-        _checkRole(senderRole);
+        _checkRole(_custodianRole(product.stage));
         _validateText(note, 160);
+        _clearExpiredOffer(id);
         product.disputed = false;
         emit DisputeResolved(id, msg.sender, note);
     }
@@ -144,8 +184,8 @@ contract TraceLedger is AccessControl {
     function cancelCustody(bytes32 id, uint64 number) external {
         _custody(id);
         if (block.timestamp >= _offer(id, number).deadline) revert HandoffExpired();
-        delete offers[id];
-        emit HandoffCancelled(id, msg.sender, number);
+        if (_deleteOffer(id)) emit ReturnCancelled(id, msg.sender, number);
+        else emit HandoffCancelled(id, msg.sender, number);
     }
 
     function expireCustody(bytes32 id, uint64 number) external {
@@ -160,9 +200,13 @@ contract TraceLedger is AccessControl {
         offer = _offer(id, number);
         if (offer.recipient != msg.sender) revert InvalidRecipient();
         if (block.timestamp >= offer.deadline) revert HandoffExpired();
-        (bytes32 senderRole, bytes32 recipientRole, ) = _handoffRoles(product.stage);
-        _checkRole(senderRole, product.custodian);
-        _checkRole(recipientRole);
+        _checkRole(_custodianRole(product.stage), product.custodian);
+        if (returnOffers[id]) {
+            _checkRole(MANUFACTURER_ROLE);
+        } else {
+            (, bytes32 recipientRole, ) = _handoffRoles(product.stage);
+            _checkRole(recipientRole);
+        }
     }
 
     function _product(bytes32 id) private view returns (Product storage product) {
@@ -180,9 +224,28 @@ contract TraceLedger is AccessControl {
         if (number == 0 || number != offer.number) revert HandoffChanged();
     }
 
-    function _removeExpiredOffer(bytes32 id, uint64 number) private {
+    function _deleteOffer(bytes32 id) private returns (bool isReturn) {
+        isReturn = returnOffers[id];
         delete offers[id];
-        emit HandoffExpiredRecorded(id, msg.sender, number);
+        delete returnOffers[id];
+    }
+
+    function _clearExpiredOffer(bytes32 id) private {
+        Offer storage offer = offers[id];
+        if (offer.number == 0) return;
+        if (block.timestamp < offer.deadline) revert PendingHandoff();
+        _removeExpiredOffer(id, offer.number);
+    }
+
+    function _removeExpiredOffer(bytes32 id, uint64 number) private {
+        if (_deleteOffer(id)) emit ReturnExpired(id, msg.sender, number);
+        else emit HandoffExpiredRecorded(id, msg.sender, number);
+    }
+
+    function _custodianRole(Stage stage) private pure returns (bytes32) {
+        if (stage == Stage.OutForDelivery) return COURIER_ROLE;
+        (bytes32 senderRole, , ) = _handoffRoles(stage);
+        return senderRole;
     }
 
     function _handoffRoles(Stage stage) private pure returns (bytes32, bytes32, Stage) {
