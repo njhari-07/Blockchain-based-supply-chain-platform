@@ -37,6 +37,7 @@ import {
 } from "viem";
 import { hardhat } from "viem/chains";
 import { abi } from "../generated/abi";
+import Brand from "./brand";
 import {
   Evidence,
   HandoffPanel,
@@ -293,7 +294,7 @@ export default function LedgerApp({
     window.history.replaceState(
       null,
       "",
-      `${ops ? "/" : "/track"}?id=${encodeURIComponent(id)}`,
+      `${ops ? "/operations" : "/track"}?id=${encodeURIComponent(id)}`,
     );
     setRevision((version) => version + 1);
   }
@@ -464,17 +465,20 @@ export default function LedgerApp({
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-icon">
-              <Box size={20} strokeWidth={2} />
-            </span>
-            Trace<span>Ledger</span>
-          </Link>
+          <Brand />
           <nav aria-label="Main navigation">
-            <Link className={ops ? "top-active" : ""} href="/">
+            <Link
+              className={ops ? "top-active" : ""}
+              href="/operations"
+              aria-current={ops ? "page" : undefined}
+            >
               <LayoutGrid size={15} /> Operations
             </Link>
-            <Link className={!ops ? "top-active" : ""} href={customerUrl}>
+            <Link
+              className={!ops ? "top-active" : ""}
+              href={customerUrl}
+              aria-current={!ops ? "page" : undefined}
+            >
               <Search size={15} /> Track a product
             </Link>
           </nav>

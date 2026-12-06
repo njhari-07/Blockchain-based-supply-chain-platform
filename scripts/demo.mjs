@@ -191,7 +191,9 @@ try {
       },
     },
   );
-  console.log(`TraceLedger dashboard: ${localOrigin}`);
+  console.log(
+    `TraceLedger home: ${localOrigin}\nOperations: ${localOrigin}/operations`,
+  );
   if (lan)
     console.log(
       `Phone tracking: ${labelOrigin}/track?id=TL-COF-1042\nLAN choices: ${lanCandidates.join(", ") || "none"}`,

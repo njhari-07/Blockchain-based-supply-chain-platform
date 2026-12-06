@@ -12,7 +12,7 @@ npm.cmd test
 npm.cmd run demo -- --lan
 ```
 
-Open `http://127.0.0.1:3000` on the laptop. Use `npm.cmd run demo` for a loopback-only run. Both modes compile with the bundled npm Solidity compiler, start Hardhat on `127.0.0.1:8545`, deploy the contract, grant the demo roles, and write confirmed demo transactions. Once the dependencies are installed, the laptop demo works without internet access. `Ctrl+C` stops the demo. Starting it again creates a fresh development chain. If MetaMask retains transaction history across resets, clear its activity for the demo network from **Settings → Advanced → Clear activity and nonce data**.
+Open `http://127.0.0.1:3000` on the laptop and choose **Open workspace**, or go straight to `http://127.0.0.1:3000/operations`. Use `npm.cmd run demo` for a loopback-only run. Both modes compile with the bundled npm Solidity compiler, start Hardhat on `127.0.0.1:8545`, deploy the contract, grant the demo roles, and write confirmed demo transactions. Once the dependencies are installed, the laptop demo works without internet access. `Ctrl+C` stops the demo. Starting it again creates a fresh development chain. If MetaMask retains transaction history across resets, clear its activity for the demo network from **Settings → Advanced → Clear activity and nonce data**.
 
 For phone scanning, put the phone and laptop on the same private Wi-Fi or hotspot. Use the printed **Phone tracking** URL to confirm that the phone can reach the laptop. If the launcher picked a VPN or virtual adapter, use **Tracking URL** in the product label panel or set the LAN origin on startup:
 
@@ -87,3 +87,14 @@ The contract stores the current product record and outstanding offer. It emits i
 The contract stores a 32-byte SHA-256 commitment per active offer and emits it in the proposal event, so evidence for earlier offers remains verifiable. The file bytes stay with whoever holds a copy. This keeps them private and avoids the gas cost of storing a file on-chain. A hash match proves byte-for-byte equality with the committed file. The source and accuracy of its contents depend on the participant who supplied it. The inspection CSVs are synthetic demonstration assets.
 
 Run `npm.cmd test` for contract and hash tests on an isolated Hardhat chain. Run `npm.cmd run build` to compile the production frontend. The class demo uses a local Ethereum development network and synthetic shipment records. The dashboard and event views take design cues from [Substrata](https://github.com/praju455/Substrata).
+
+## Hero artwork
+
+The landing-page photograph was generated with the built-in ImageGen tool and saved as `public/images/traceledger-conveyor.webp`.
+
+<details>
+<summary>Image prompt</summary>
+
+> Use case: photorealistic-natural. Create an original cinematic web hero photo for TraceLedger, a supply-chain handoff tracking app. A single medium kraft shipping carton with subtle plain black handling markings and blank cream shipping sticker is moving along a dark powered roller conveyor in a real industrial warehouse at night. Wide landscape composition about 16:9, at roller height with a three-quarter front view of the box, carton prominent in center-right, fully visible inside the central 60% for responsive crop. Long metallic rollers and warehouse aisle recede diagonally into perspective, deep graphite shadows, controlled warm golden amber rim lighting and a single amber practical light. Sharp paper and tape texture on the box; slight motion streaks only along rollers and background to convey forward movement. Deep black outer edges, contrast and rich highlights, premium logistics editorial photography, real physical materials, moody but the carton should be immediately readable at screen size. Leave the left quarter dark and low detail. No interface, no text or numbers, no logos, no overlays, no imitation of any website. The carton and conveyor are the heroes.
+
+</details>
