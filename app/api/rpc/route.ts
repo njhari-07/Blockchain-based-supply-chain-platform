@@ -3,6 +3,7 @@ export const runtime = "nodejs";
 const readMethods = new Set([
   "eth_chainId",
   "eth_blockNumber",
+  "eth_getBalance",
   "eth_getLogs",
   "eth_call",
   "eth_getBlockByNumber",

@@ -733,9 +733,18 @@ code,
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
   color: var(--green);
   font-size: 13px;
   margin-bottom: 14px;
+}
+.wallet-balance {
+  background: var(--mint);
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .action-body {
   display: grid;

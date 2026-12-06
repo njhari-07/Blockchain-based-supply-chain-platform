@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import {
   encodeFunctionData,
+  formatEther,
   getContractError,
   isAddress,
   zeroHash,
@@ -79,6 +80,9 @@ type Tx = {
   hash?: Hex;
 };
 type Registry = Awaited<ReturnType<typeof listProducts>>;
+const testEthFormatter = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 8,
+});
 
 export default function LedgerApp({
   mode,
@@ -92,6 +96,10 @@ export default function LedgerApp({
   const [account, setAccount] = useState<Address>();
   const [chainId, setChainId] = useState(0);
   const [walletRoles, setWalletRoles] = useState<string[]>([]);
+  const [walletBalance, setWalletBalance] = useState<{
+    address: Address;
+    wei: bigint;
+  }>();
   const [walletError, setWalletError] = useState("");
   const [walletProvider, setWalletProvider] = useState<EIP1193Provider>();
   const walletDiscovery =
@@ -112,6 +120,10 @@ export default function LedgerApp({
   const [tx, setTx] = useState<Tx>();
   const busy = tx?.phase === "wallet" || tx?.phase === "submitted";
   const wrongNetwork = Boolean(account && chainId !== hardhat.id);
+  const testEth =
+    !wrongNetwork && walletBalance && walletBalance.address === account
+      ? formatEther(walletBalance.wei)
+      : undefined;
   const current = view?.id === selected ? view : undefined;
   const customerUrl = selected
     ? `/track?id=${encodeURIComponent(selected)}`
@@ -249,6 +261,22 @@ export default function LedgerApp({
         if (active) setWalletRoles(names.filter((_, index) => flags[index]));
       },
       () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [deployment, reader, account, wrongNetwork, revision]);
+
+  useEffect(() => {
+    if (!deployment || !account || wrongNetwork) return;
+    let active = true;
+    void reader.getBalance({ address: account }).then(
+      (wei) => {
+        if (active) setWalletBalance({ address: account, wei });
+      },
+      () => {
+        if (active) setWalletBalance(undefined);
+      },
     );
     return () => {
       active = false;
@@ -637,11 +665,18 @@ export default function LedgerApp({
           {ops && account && (
             <p className="wallet-context">
               <Wallet size={15} />{" "}
-              {wrongNetwork
-                ? "Wrong network · switch MetaMask to TraceLedger Local"
-                : walletRoles.length
-                  ? `${walletRoles.join(", ")} wallet`
-                  : "Connected wallet · no assigned role"}
+              <span>
+                {wrongNetwork
+                  ? "Wrong network · switch MetaMask to TraceLedger Local"
+                  : walletRoles.length
+                    ? `${walletRoles.join(", ")} wallet`
+                    : "Connected wallet · no assigned role"}
+              </span>
+              {testEth !== undefined && (
+                <span className="wallet-balance" title={`${testEth} test ETH`}>
+                  {testEthFormatter.format(Number(testEth))} test ETH
+                </span>
+              )}
             </p>
           )}
           {ops && tx && (
