@@ -1,4 +1,4 @@
-# TraceLedger
+# ![TraceLedger](docs/traceledger-banner.gif)
 
 **Blockchain-based supply-chain tracking**
 
