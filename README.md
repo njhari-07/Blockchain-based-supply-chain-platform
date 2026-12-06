@@ -28,7 +28,7 @@ In a second terminal run `npm.cmd run wallets` for the six **public Hardhat deve
 
 If MetaMask opens in your browser toolbar but TraceLedger cannot find it, check MetaMask’s **Site access** setting in your browser’s extension manager. Allow access to `http://127.0.0.1:3000`, reload the dashboard, and retry **Connect wallet**.
 
-Operations shows the connected wallet's live test ETH balance beside its role. In MetaMask, open **Tokens**, filter to **TraceLedger Local**, and select **Ethereum** to see the balance in ETH units.
+Operations shows the connected wallet's live ETH balance on TraceLedger Local beside its role. In MetaMask, open **Tokens**, filter to **TraceLedger Local**, and select **Ethereum** to see the balance in ETH units.
 
 | Account       | Demo capability                                                               |
 | ------------- | ----------------------------------------------------------------------------- |

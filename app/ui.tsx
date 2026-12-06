@@ -673,8 +673,8 @@ export default function LedgerApp({
                     : "Connected wallet · no assigned role"}
               </span>
               {testEth !== undefined && (
-                <span className="wallet-balance" title={`${testEth} test ETH`}>
-                  {testEthFormatter.format(Number(testEth))} test ETH
+                <span className="wallet-balance" title={`${testEth} ETH`}>
+                  {testEthFormatter.format(Number(testEth))} ETH
                 </span>
               )}
             </p>
