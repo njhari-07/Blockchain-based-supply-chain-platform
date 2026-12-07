@@ -358,3 +358,6 @@ Future work could deploy the contract across independently operated EVM nodes, i
 - [OpenZeppelin AccessControl documentation](https://docs.openzeppelin.com/contracts/5.x/access-control)
 - [Ethereum JSON-RPC documentation](https://ethereum.org/en/developers/docs/apis/json-rpc/)
 - [MetaMask local development network setup](https://docs.metamask.com/metamask-connect/evm/guides/best-practices/run-devnet/)
+## Contributors
+
+-Naga moksha (https://github.com/moksha-11)
